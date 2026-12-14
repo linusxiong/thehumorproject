@@ -5,12 +5,13 @@ import {
   AlertDialog, Avatar, Button, Chip, ComboBox, Description, Form, Input, Label, Link, ListBox, Modal, SearchField, Select, Spinner, Table,
   Typography, toast, type SortDescriptor,
 } from "@heroui/react";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type ReactNode } from "react";
 import type { AdminImage, ImageAccount } from "@/lib/admin-types";
 import { PhotoError, squarePhoto } from "../avatar-settings";
 import { htmlLang, useLocale, type Messages } from "../locale";
-import { NoResults, PageHeading, plural, shortId, StatTile, TablePager, TimeText, useAdminMessages, useFormat, useHydrated, usePaged } from "./admin-ui";
+import {
+  NoResults, PageHeading, plural, shortId, StatTile, TablePager, TableScroll, TimeText, useAdminMessages, useFormat, useHydrated, usePaged, useRowFeedback,
+} from "./admin-ui";
 import { Failure, requestStatus, sendJson } from "./resource-manager";
 
 type Filter = "all" | "shown" | "hidden" | "unlinked";
@@ -74,6 +75,7 @@ const en = {
   photoLabel: "Photo",
   choose: "Choose a photo",
   chooseAnother: "Choose another photo",
+  dropHint: "or drop one here",
   preparing: "Preparing the photo…",
   photoHint: "JPEG, PNG, or WebP. It is cropped to the centered square, like the member's own uploads.",
   preview: "Preview of the cropped photo",
@@ -161,6 +163,7 @@ const messages: Messages<Text> = {
     photoLabel: "Foto",
     choose: "Elegir una foto",
     chooseAnother: "Elegir otra foto",
+    dropHint: "o suéltala aquí",
     preparing: "Preparando la foto…",
     photoHint: "JPEG, PNG o WebP. Se recorta al cuadrado central, igual que las fotos que suben los miembros.",
     preview: "Vista previa de la foto recortada",
@@ -243,6 +246,7 @@ const messages: Messages<Text> = {
     photoLabel: "照片",
     choose: "选择照片",
     chooseAnother: "选择其他照片",
+    dropHint: "或拖放到这里",
     preparing: "正在处理照片…",
     photoHint: "JPEG、PNG 或 WebP。会像会员自己上传时一样裁剪为居中的正方形。",
     preview: "裁剪后的照片预览",
@@ -306,7 +310,7 @@ export function ImagesManager({ images, accounts }: { images: AdminImage[]; acco
   const shared = useAdminMessages();
   const format = useFormat();
   const bytes = useBytes();
-  const router = useRouter();
+  const feedback = useRowFeedback();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<SortDescriptor>({ column: "created_at", direction: "descending" });
@@ -331,7 +335,7 @@ export function ImagesManager({ images, accounts }: { images: AdminImage[]; acco
       ? (a.size ?? 0) - (b.size ?? 0)
       : a.created_at.localeCompare(b.created_at) || a.path.localeCompare(b.path)));
   }, [images, query, filter, sort]);
-  const paged = usePaged(rows);
+  const paged = usePaged(rows, `${query}|${filter}|${sort.column}|${sort.direction}`, feedback.focusIndex(rows, (image) => [image.path]));
   const tally = (status: Exclude<Filter, "all">) => images.filter((image) => statusOf(image) === status).length;
 
   const sortable = (id: SortKey, label: string) => (
@@ -346,7 +350,7 @@ export function ImagesManager({ images, accounts }: { images: AdminImage[]; acco
       await sendJson(`/api/admin/images/${encodeURIComponent(image.path)}`, "PATCH", { inUse: !image.in_use });
       toast.success(image.in_use ? t.hiddenToast : t.shownToast);
       setViewing(null);
-      router.refresh();
+      feedback.mark("edited", image.path);
     } catch (error) {
       toast.danger(errorText(t, error));
     } finally {
@@ -371,11 +375,12 @@ export function ImagesManager({ images, accounts }: { images: AdminImage[]; acco
         <StatTile label={t.unlinked} value={format.number(tally("unlinked"))} caption={t.unlinkedCaption} />
       </section>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      {/* The search and filter controls, exposed as a search landmark. */}
+      <search className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <SearchField aria-label={t.search} value={query} onChange={setQuery} className="sm:w-80">
           <SearchField.Group>
             <SearchField.SearchIcon />
-            <SearchField.Input placeholder={t.searchPlaceholder} />
+            <SearchField.Input placeholder={t.searchPlaceholder} spellCheck={false} autoCorrect="off" />
             <SearchField.ClearButton />
           </SearchField.Group>
         </SearchField>
@@ -396,10 +401,10 @@ export function ImagesManager({ images, accounts }: { images: AdminImage[]; acco
           </Select.Popover>
         </Select>
         <Chip size="sm" variant="soft" className="w-fit">{t.count(format.number(rows.length))}</Chip>
-      </div>
+      </search>
 
       <Table>
-        <Table.ScrollContainer>
+        <TableScroll busy={feedback.refreshing}>
           <Table.Content aria-label={t.table} className="min-w-[900px]" sortDescriptor={sort} onSortChange={setSort}>
             <Table.Header>
               <Table.Column isRowHeader>{t.account}</Table.Column>
@@ -409,12 +414,16 @@ export function ImagesManager({ images, accounts }: { images: AdminImage[]; acco
               {sortable("created_at", t.uploaded)}
               <Table.Column className="text-end">{t.actions}</Table.Column>
             </Table.Header>
-            <Table.Body items={paged.rows} renderEmptyState={() => <NoResults />}>
+            {/* Rows are cached per item, so anything else they show (the language, the toggle in flight, row
+                feedback) must be listed in dependencies. */}
+            <Table.Body items={paged.rows} dependencies={[t, toggling, ...feedback.dependencies]} renderEmptyState={() => (images.length === 0
+              ? <NoResults empty />
+              : <NoResults onReset={() => { setQuery(""); setFilter("all"); }} />)}>
               {(image) => {
                 const status = statusOf(image);
                 const name = ownerName(image);
                 return (
-                  <Table.Row id={image.path}>
+                  <Table.Row id={image.path} className={feedback.rowClass(image.path)}>
                     <Table.Cell>
                       <div className="flex items-center gap-3">
                         <Photo src={image.url} alt={altText(image)} />
@@ -451,7 +460,7 @@ export function ImagesManager({ images, accounts }: { images: AdminImage[]; acco
               }}
             </Table.Body>
           </Table.Content>
-        </Table.ScrollContainer>
+        </TableScroll>
         <Table.Footer>
           <TablePager paged={paged} />
         </Table.Footer>
@@ -461,10 +470,10 @@ export function ImagesManager({ images, accounts }: { images: AdminImage[]; acco
         toggling={toggling !== null} onClose={() => setViewing(null)} onReplace={replace} onToggle={toggle} />
       {uploading && (
         <UploadModal accounts={accounts} initialUserId={uploading.userId} onClose={() => setUploading(null)}
-          onUploaded={() => { setUploading(null); router.refresh(); }} />
+          onUploaded={(path) => { setUploading(null); feedback.mark("created", path); }} />
       )}
       <DeleteDialog image={deleting} name={deleting ? ownerName(deleting) : ""} onClose={() => setDeleting(null)}
-        onDeleted={() => { setDeleting(null); router.refresh(); }} />
+        onDeleted={(path) => { setDeleting(null); feedback.mark("removed", path); }} />
     </div>
   );
 }
@@ -544,7 +553,7 @@ const accountName = (account: ImageAccount) => account.name ?? account.email?.sp
 const accountText = (account: ImageAccount) => (account.email ? `${accountName(account)} (${account.email})` : accountName(account));
 
 function UploadModal({ accounts, initialUserId, onClose, onUploaded }: {
-  accounts: ImageAccount[]; initialUserId: string | null; onClose: () => void; onUploaded: () => void;
+  accounts: ImageAccount[]; initialUserId: string | null; onClose: () => void; onUploaded: (path: string) => void;
 }) {
   const t = messages[useLocale()];
   const fileInput = useRef<HTMLInputElement>(null);
@@ -553,15 +562,56 @@ function UploadModal({ accounts, initialUserId, onClose, onUploaded }: {
   const [preparing, setPreparing] = useState(false);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  // dragenter and dragleave also fire for the zone's children, so count them to know when the file really left.
+  const dragDepth = useRef(0);
   const busy = pending || preparing;
 
   // Release the preview's object URL when it changes or the modal closes.
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
 
-  async function choose(event: ChangeEvent<HTMLInputElement>) {
+  function choose(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (!file) return;
+    if (file) void prepare(file);
+  }
+
+  // Dropping a file is a pointer shortcut for the button; both go through the same checks and crop.
+  const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+  const drag = {
+    onDragEnter(event: DragEvent<HTMLDivElement>) {
+      if (!carriesFiles(event)) return;
+      event.preventDefault();
+      dragDepth.current += 1;
+      if (!busy) setDragging(true);
+    },
+    onDragOver(event: DragEvent<HTMLDivElement>) {
+      if (!carriesFiles(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = busy ? "none" : "copy";
+    },
+    onDragLeave(event: DragEvent<HTMLDivElement>) {
+      if (!carriesFiles(event)) return;
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setDragging(false);
+    },
+    onDrop(event: DragEvent<HTMLDivElement>) {
+      event.preventDefault();
+      dragDepth.current = 0;
+      setDragging(false);
+      const file = event.dataTransfer.files[0];
+      if (file && !busy) void prepare(file);
+    },
+  };
+
+  // A file dropped elsewhere in the dialog would make the browser open it and leave the page; refuse it instead.
+  function refuseStrayDrop(event: DragEvent<HTMLDivElement>) {
+    if (event.defaultPrevented || !carriesFiles(event)) return;
+    event.preventDefault();
+    if (event.type === "dragover") event.dataTransfer.dropEffect = "none";
+  }
+
+  async function prepare(file: File) {
     setPreparing(true);
     setFailure(null);
     try {
@@ -588,8 +638,9 @@ function UploadModal({ accounts, initialUserId, onClose, onUploaded }: {
         setFailure((response && t.errors[response.status]) || t.genericError);
         return;
       }
+      const uploaded = await response.json().catch(() => null) as { path?: string } | null;
       toast.success(t.uploadedToast);
-      onUploaded();
+      onUploaded(uploaded?.path ?? "");
     } finally {
       setPending(false);
     }
@@ -604,7 +655,7 @@ function UploadModal({ accounts, initialUserId, onClose, onUploaded }: {
             <Modal.Heading>{initialUserId ? t.replaceTitle : t.uploadTitle}</Modal.Heading>
           </Modal.Header>
           <Form className="flex min-h-0 flex-col" onSubmit={submit}>
-            <Modal.Body className="flex flex-col gap-5">
+            <Modal.Body className="flex flex-col gap-5" onDragOver={refuseStrayDrop} onDrop={refuseStrayDrop}>
               <Typography.Paragraph size="sm" color="muted">{t.uploadIntro}</Typography.Paragraph>
               <ComboBox isRequired defaultItems={accounts} selectedKey={userId} isDisabled={busy}
                 onSelectionChange={(key) => setUserId(key == null ? null : String(key))}>
@@ -630,16 +681,26 @@ function UploadModal({ accounts, initialUserId, onClose, onUploaded }: {
               </ComboBox>
               <div className="flex flex-col gap-2">
                 <Typography.Paragraph size="sm" className="font-medium">{t.photoLabel}</Typography.Paragraph>
-                <div className="flex flex-wrap items-center gap-4">
-                  {photo && <Photo src={photo.url} alt={t.preview} className="size-24" />}
-                  <Button variant="secondary" isDisabled={busy} isPending={preparing} onPress={() => fileInput.current?.click()}>
-                    {({ isPending }) => (
-                      <>
-                        {isPending ? <Spinner size="sm" color="current" /> : <Picture aria-hidden className="size-4" />}
-                        {isPending ? t.preparing : photo ? t.chooseAnother : t.choose}
-                      </>
-                    )}
-                  </Button>
+                {/* The drop zone keeps a fixed slot for the preview, so choosing a photo moves nothing. It lights up
+                    while a file is dragged over it (.admin-drop-zone in globals.css). */}
+                <div className="admin-drop-zone relative flex flex-wrap items-center gap-4 rounded-2xl border border-dashed border-border p-4"
+                  data-dragging={dragging || undefined} {...drag}>
+                  <span className="flex size-24 shrink-0 items-center justify-center rounded-full bg-default text-muted">
+                    {photo
+                      ? <Photo key={photo.url} src={photo.url} alt={t.preview} className="admin-pop-in size-24" />
+                      : <Picture aria-hidden className="size-8" />}
+                  </span>
+                  <div className="flex flex-col items-start gap-1.5">
+                    <Button variant="secondary" isDisabled={busy} isPending={preparing} onPress={() => fileInput.current?.click()}>
+                      {({ isPending }) => (
+                        <>
+                          {isPending ? <Spinner size="sm" color="current" /> : <Picture aria-hidden className="size-4" />}
+                          {isPending ? t.preparing : photo ? t.chooseAnother : t.choose}
+                        </>
+                      )}
+                    </Button>
+                    <span className="text-xs text-muted">{t.dropHint}</span>
+                  </div>
                   <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={choose} />
                 </div>
                 <Typography.Paragraph size="xs" color="muted">{t.photoHint}</Typography.Paragraph>
@@ -664,7 +725,7 @@ function UploadModal({ accounts, initialUserId, onClose, onUploaded }: {
   );
 }
 
-function DeleteDialog({ image, name, onClose, onDeleted }: { image: AdminImage | null; name: string; onClose: () => void; onDeleted: () => void }) {
+function DeleteDialog({ image, name, onClose, onDeleted }: { image: AdminImage | null; name: string; onClose: () => void; onDeleted: (path: string) => void }) {
   const t = messages[useLocale()];
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -676,7 +737,7 @@ function DeleteDialog({ image, name, onClose, onDeleted }: { image: AdminImage |
     try {
       await sendJson(`/api/admin/images/${encodeURIComponent(image.path)}`, "DELETE");
       toast.success(t.deleted);
-      onDeleted();
+      onDeleted(image.path);
     } catch (error) {
       setFailure(errorText(t, error));
     } finally {

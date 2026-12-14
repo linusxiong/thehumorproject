@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { mixWeight, studioUrl, type ChainPurpose, type PromptChain } from "@/lib/admin-types";
 import { useLocale, type Messages } from "../locale";
-import { NoResults, PageHeading, plural, RatingCounts, TimeText, useFormat } from "./admin-ui";
+import { NoResults, PageHeading, plural, RatingCounts, TableScroll, TimeText, useFormat } from "./admin-ui";
+import { barClip } from "./charts";
 import { Failure, requestStatus, sendJson } from "./resource-manager";
 
 const purposes: ChainPurpose[] = ["preview", "adaptation"];
@@ -210,7 +211,7 @@ export function ChainMix({ chains }: { chains: PromptChain[] }) {
           </ul>
         </Card.Content>
       </Card>
-      {chains.length === 0 ? <Card><NoResults>{t.empty}</NoResults></Card> : (
+      {chains.length === 0 ? <Card><NoResults empty>{t.empty}</NoResults></Card> : (
         <>
           {purposes.map((purpose) => {
             const group = chains.filter((chain) => chain.purpose === purpose);
@@ -265,7 +266,7 @@ function MixTable({ purpose, chains, weights, total, pending, onChange, t }: {
   const outcomes = purpose === "adaptation";
   return (
     <Table>
-      <Table.ScrollContainer>
+      <TableScroll>
         <Table.Content aria-label={t.table(t.purposes[purpose])} className={outcomes ? "min-w-[980px]" : "min-w-[640px]"}>
           <Table.Header>
             {[
@@ -311,16 +312,18 @@ function MixTable({ purpose, chains, weights, total, pending, onChange, t }: {
                       </NumberField>
                     </Table.Cell>,
                     <Table.Cell key="share">
-                      {share > 0 ? (
-                        <div className="flex items-center gap-2">
-                          <Meter aria-label={t.shareOf(chain.name)} value={Math.round(share * 100)} size="sm" className="w-20">
-                            <Meter.Track>
-                              <Meter.Fill />
-                            </Meter.Track>
-                          </Meter>
-                          <span className="text-sm tabular-nums">{format.percent(share)}</span>
-                        </div>
-                      ) : <span className="text-sm text-muted">{t.off}</span>}
+                      {/* Always drawn, so a chain switched off or on keeps its layout. Changing one weight changes every
+                          share of the purpose; the fills wipe to their new lengths together (clip-path, 200 ms), which
+                          shows that coupling, and a transition retargets smoothly while the user keeps typing. */}
+                      <div className="flex items-center gap-2">
+                        <Meter aria-label={t.shareOf(chain.name)} value={Math.round(share * 100)} size="sm" className="w-20">
+                          <Meter.Track>
+                            <span className="absolute inset-0 bg-(--meter-fill) duration-200 ease-out-strong motion-safe:transition-[clip-path]"
+                              style={{ clipPath: barClip(share, 2) }} />
+                          </Meter.Track>
+                        </Meter>
+                        <span className={`text-sm tabular-nums ${share > 0 ? "" : "text-muted"}`}>{share > 0 ? format.percent(share) : t.off}</span>
+                      </div>
                     </Table.Cell>,
                     <Table.Cell key="requests" className="tabular-nums">{format.number(chain.requests)}</Table.Cell>,
                     ...(outcomes ? [
@@ -345,7 +348,7 @@ function MixTable({ purpose, chains, weights, total, pending, onChange, t }: {
             })}
           </Table.Body>
         </Table.Content>
-      </Table.ScrollContainer>
+      </TableScroll>
     </Table>
   );
 }

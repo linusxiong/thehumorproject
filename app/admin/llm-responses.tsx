@@ -5,7 +5,7 @@ import { Button, Chip, Disclosure, Modal, SearchField, Spinner, Table, type Sort
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LlmResponseDetail, LlmResponseSummary, ResponseKind, ResponseStatus } from "@/lib/admin-types";
 import { htmlLang, useLocale, type Messages } from "../locale";
-import { FilterSelect, NoResults, PageHeading, plural, StatTile, TablePager, TimeText, useFormat, useHydrated, usePaged } from "./admin-ui";
+import { FilterSelect, NoResults, PageHeading, plural, StatTile, TablePager, TableScroll, TimeText, useFormat, useHydrated, usePaged } from "./admin-ui";
 import { Failure, requestStatus, sendJson } from "./resource-manager";
 
 // Shared by the LLM responses and generation requests pages: one model call's details, prompt, and answer.
@@ -34,7 +34,6 @@ const callEn = {
   sentHint: "Everything after the system prompt: the joke, any explanation, and glossary entries.",
   answer: "Answer",
   noAnswer: "No answer was recorded.",
-  seconds: (value: string) => `${value} s`,
   loadFailed: "The details could not be loaded. Please try again.",
   retry: "Try again",
   loading: "Loading…",
@@ -69,7 +68,6 @@ const callMessages: Messages<typeof callEn> = {
     sentHint: "Todo lo que va después del prompt del sistema: el chiste, la explicación si la hay y las entradas del glosario.",
     answer: "Respuesta",
     noAnswer: "No se registró ninguna respuesta.",
-    seconds: (value) => `${value} s`,
     loadFailed: "No se pudieron cargar los detalles. Inténtalo de nuevo.",
     retry: "Reintentar",
     loading: "Cargando…",
@@ -101,7 +99,6 @@ const callMessages: Messages<typeof callEn> = {
     sentHint: "系统提示词之后的全部内容：笑话、解释（如有）以及术语表条目。",
     answer: "回答",
     noAnswer: "没有记录到回答。",
-    seconds: (value) => `${value} 秒`,
     loadFailed: "无法加载详情，请重试。",
     retry: "重试",
     loading: "正在加载…",
@@ -118,12 +115,15 @@ export type CallDetail = LlmResponseDetail & { step?: { name: string; position: 
 
 export const responseColor: Record<ResponseStatus, "success" | "warning" | "danger"> = { succeeded: "success", refused: "warning", failed: "danger" };
 
-// Seconds with one decimal in the interface language, or a dash when unknown.
+// Seconds with one decimal in the interface language ("1.5s", "1,5 s", "1.5秒"), or a dash when unknown. Intl's unit
+// style supplies each language's own unit and spacing instead of a hand-written suffix per locale.
 export function useSeconds() {
   const locale = useLocale();
   return useMemo(() => {
-    const number = new Intl.NumberFormat(htmlLang[locale], { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    return (ms: number | null) => (ms === null ? "—" : callMessages[locale].seconds(number.format(ms / 1000)));
+    const seconds = new Intl.NumberFormat(htmlLang[locale], {
+      style: "unit", unit: "second", unitDisplay: "narrow", minimumFractionDigits: 1, maximumFractionDigits: 1,
+    });
+    return (ms: number | null) => (ms === null ? "—" : seconds.format(ms / 1000));
   }, [locale]);
 }
 
@@ -357,7 +357,7 @@ const messages: Messages<typeof en> = {
 
 const median = (values: number[]) => {
   if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
+  const sorted = values.toSorted((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
@@ -393,7 +393,7 @@ export function LlmResponses({ responses }: { responses: LlmResponseSummary[] })
     };
     return filtered.sort((a, b) => direction * (sort.column === "created_at" ? a.created_at.localeCompare(b.created_at) || a.id - b.id : value(a) - value(b)));
   }, [responses, query, status, kind, sort]);
-  const paged = usePaged(rows);
+  const paged = usePaged(rows, `${query}|${status}|${kind}|${sort.column}|${sort.direction}`);
 
   const problems = responses.filter((response) => response.status !== "succeeded").length;
   const inputTokens = responses.reduce((sum, response) => sum + (response.input_tokens ?? 0), 0);
@@ -427,11 +427,12 @@ export function LlmResponses({ responses }: { responses: LlmResponseSummary[] })
         <StatTile label={t.medianDuration} value={seconds(typical)} caption={t.medianCaption} />
       </section>
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+      {/* The search and filter controls, exposed as a search landmark. */}
+      <search className="flex flex-col gap-3 lg:flex-row lg:items-center">
         <SearchField aria-label={t.search} value={query} onChange={setQuery} className="lg:w-80">
           <SearchField.Group>
             <SearchField.SearchIcon />
-            <SearchField.Input placeholder={t.searchPlaceholder} />
+            <SearchField.Input placeholder={t.searchPlaceholder} spellCheck={false} autoCorrect="off" />
             <SearchField.ClearButton />
           </SearchField.Group>
         </SearchField>
@@ -442,10 +443,10 @@ export function LlmResponses({ responses }: { responses: LlmResponseSummary[] })
             options={[{ id: "all", label: t.allKinds }, ...(Object.keys(call.kinds) as ResponseKind[]).map((id) => ({ id, label: call.kinds[id] }))]} />
           <Chip size="sm" variant="soft">{t.count(format.number(rows.length))}</Chip>
         </div>
-      </div>
+      </search>
 
       <Table>
-        <Table.ScrollContainer>
+        <TableScroll>
           <Table.Content aria-label={t.table} className="min-w-[1080px]" sortDescriptor={sort} onSortChange={setSort}>
             <Table.Header>
               {sortable("id", t.id, true)}
@@ -458,7 +459,9 @@ export function LlmResponses({ responses }: { responses: LlmResponseSummary[] })
               {sortable("created_at", t.created)}
               <Table.Column className="text-end">{t.actions}</Table.Column>
             </Table.Header>
-            <Table.Body items={paged.rows} renderEmptyState={() => <NoResults />}>
+            <Table.Body items={paged.rows} dependencies={[locale]} renderEmptyState={() => (responses.length === 0
+              ? <NoResults empty />
+              : <NoResults onReset={() => { setQuery(""); setStatus("all"); setKind("all"); }} />)}>
               {(response) => (
                 <Table.Row id={response.id}>
                   <Table.Cell className="font-medium tabular-nums">#{response.id}</Table.Cell>
@@ -510,7 +513,7 @@ export function LlmResponses({ responses }: { responses: LlmResponseSummary[] })
               )}
             </Table.Body>
           </Table.Content>
-        </Table.ScrollContainer>
+        </TableScroll>
         <Table.Footer>
           <TablePager paged={paged} />
         </Table.Footer>
@@ -536,7 +539,8 @@ export function LlmResponses({ responses }: { responses: LlmResponseSummary[] })
                     {viewing.model_name && <Field label={t.model}>{viewing.model_name}</Field>}
                   </dl>
                   <DetailStatus state={detail.state} onRetry={() => void detail.load(`/api/admin/llm-responses/${viewing.id}`)} />
-                  {detail.state.status === "done" && <CallDetails call={detail.state.data} />}
+                  {/* The loaded call fades in where the spinner was: "data arrived", without movement. */}
+                  {detail.state.status === "done" && <div className="animate-fade-in"><CallDetails call={detail.state.data} /></div>}
                 </Modal.Body>
                 <Modal.Footer>
                   <Button variant="tertiary" slot="close">{t.close}</Button>

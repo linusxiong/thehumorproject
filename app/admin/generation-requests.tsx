@@ -5,7 +5,9 @@ import { Button, Chip, Modal, SearchField, Table, Typography, type SortDescripto
 import { useMemo, useState } from "react";
 import type { GenerationRequest, GenerationSource, RequestPurpose, RequestStatus } from "@/lib/admin-types";
 import { audienceNames, useLocale, type Messages } from "../locale";
-import { FilterSelect, NoResults, PageHeading, plural, shortId, StatTile, TablePager, TimeText, useAdminMessages, useFormat, useHydrated, usePaged } from "./admin-ui";
+import {
+  FilterSelect, NoResults, PageHeading, plural, shortId, StatTile, TablePager, TableScroll, TimeText, useAdminMessages, useFormat, useHydrated, usePaged,
+} from "./admin-ui";
 import { CallDetails, DetailStatus, Field, useDetail, useSeconds, type CallDetail } from "./llm-responses";
 
 type StatusFilter = "all" | RequestStatus;
@@ -203,7 +205,7 @@ export function GenerationRequests({ requests }: { requests: GenerationRequest[]
     };
     return filtered.sort((a, b) => direction * (sort.column === "created_at" ? a.created_at.localeCompare(b.created_at) || a.id - b.id : value(a) - value(b)));
   }, [requests, query, status, purpose, source, sort]);
-  const paged = usePaged(rows);
+  const paged = usePaged(rows, `${query}|${status}|${purpose}|${source}|${sort.column}|${sort.direction}`);
 
   const tally = (wanted: RequestStatus) => requests.filter((request) => request.status === wanted).length;
   const succeeded = tally("succeeded");
@@ -242,11 +244,12 @@ export function GenerationRequests({ requests }: { requests: GenerationRequest[]
         <StatTile label={t.tokens} value={format.compact(inputTokens + outputTokens)} caption={t.tokensCaption(format.compact(inputTokens), format.compact(outputTokens))} />
       </section>
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+      {/* The search and filter controls, exposed as a search landmark. */}
+      <search className="flex flex-col gap-3 lg:flex-row lg:items-center">
         <SearchField aria-label={t.search} value={query} onChange={setQuery} className="lg:w-80">
           <SearchField.Group>
             <SearchField.SearchIcon />
-            <SearchField.Input placeholder={t.searchPlaceholder} />
+            <SearchField.Input placeholder={t.searchPlaceholder} spellCheck={false} autoCorrect="off" />
             <SearchField.ClearButton />
           </SearchField.Group>
         </SearchField>
@@ -259,10 +262,10 @@ export function GenerationRequests({ requests }: { requests: GenerationRequest[]
             options={[{ id: "all", label: t.allSources }, ...(Object.keys(t.sources) as GenerationSource[]).map((id) => ({ id, label: t.sources[id] }))]} />
           <Chip size="sm" variant="soft">{t.count(format.number(rows.length))}</Chip>
         </div>
-      </div>
+      </search>
 
       <Table>
-        <Table.ScrollContainer>
+        <TableScroll>
           <Table.Content aria-label={t.table} className="min-w-[1080px]" sortDescriptor={sort} onSortChange={setSort}>
             <Table.Header>
               {sortable("id", t.id, true)}
@@ -275,7 +278,9 @@ export function GenerationRequests({ requests }: { requests: GenerationRequest[]
               {sortable("created_at", t.created)}
               <Table.Column className="text-end">{t.actions}</Table.Column>
             </Table.Header>
-            <Table.Body items={paged.rows} renderEmptyState={() => <NoResults />}>
+            <Table.Body items={paged.rows} dependencies={[locale]} renderEmptyState={() => (requests.length === 0
+              ? <NoResults empty />
+              : <NoResults onReset={() => { setQuery(""); setStatus("all"); setPurpose("all"); setSource("all"); }} />)}>
               {(request) => (
                 <Table.Row id={request.id}>
                   <Table.Cell className="font-medium tabular-nums">#{request.id}</Table.Cell>
@@ -309,7 +314,7 @@ export function GenerationRequests({ requests }: { requests: GenerationRequest[]
               )}
             </Table.Body>
           </Table.Content>
-        </Table.ScrollContainer>
+        </TableScroll>
         <Table.Footer>
           <TablePager paged={paged} />
         </Table.Footer>
@@ -349,10 +354,11 @@ export function GenerationRequests({ requests }: { requests: GenerationRequest[]
                   <section className="flex flex-col gap-3">
                     <Typography.Heading level={3} className="text-base">{t.calls}</Typography.Heading>
                     <DetailStatus state={detail.state} onRetry={() => void detail.load(`/api/admin/generation-requests/${viewing.id}`)} />
+                    {/* The loaded calls fade in where the spinner was: "data arrived", without movement. */}
                     {detail.state.status === "done" && (detail.state.data.length === 0
-                      ? <Typography.Paragraph size="sm" color="muted">{t.noCalls}</Typography.Paragraph>
+                      ? <Typography.Paragraph size="sm" color="muted" className="animate-fade-in">{t.noCalls}</Typography.Paragraph>
                       : detail.state.data.map((call) => (
-                        <div key={call.id} className="rounded-xl border border-border p-3">
+                        <div key={call.id} className="animate-fade-in rounded-xl border border-border p-3">
                           <CallDetails call={call} />
                         </div>
                       )))}

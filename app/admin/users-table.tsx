@@ -6,7 +6,9 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { AdminAccount } from "@/lib/admin-types";
 import { UserAvatar } from "../avatar";
 import { useLocale, type Messages } from "../locale";
-import { NoResults, PageHeading, plural, RatingCounts, shortId, StatTile, TablePager, TimeText, useAdminMessages, useFormat, useHydrated, usePaged } from "./admin-ui";
+import {
+  NoResults, PageHeading, plural, RatingCounts, shortId, StatTile, TablePager, TableScroll, TimeText, useAdminMessages, useFormat, useHydrated, usePaged,
+} from "./admin-ui";
 
 type Filter = "all" | "superadmins" | "authors" | "raters" | "explainers";
 
@@ -44,6 +46,7 @@ const en = {
   idHint: "SHA-256 digest of the verified email; the app never stores raw ids.",
   copy: "Copy account ID",
   copied: "Account ID copied.",
+  copyFailed: "Couldn't copy the ID. Select it and copy it instead.",
   profile: "Saved profile",
   yes: "Yes",
   no: "No",
@@ -89,6 +92,7 @@ const messages: Messages<typeof en> = {
     idHint: "Resumen SHA-256 del correo verificado; la aplicación nunca guarda IDs sin procesar.",
     copy: "Copiar ID de cuenta",
     copied: "ID de cuenta copiado.",
+    copyFailed: "No se pudo copiar el ID. Selecciónalo y cópialo.",
     profile: "Perfil guardado",
     yes: "Sí",
     no: "No",
@@ -131,6 +135,7 @@ const messages: Messages<typeof en> = {
     idHint: "已验证邮箱的 SHA-256 摘要；应用从不保存原始 ID。",
     copy: "复制账户 ID",
     copied: "已复制账户 ID。",
+    copyFailed: "无法复制 ID，请选中后手动复制。",
     profile: "已保存资料",
     yes: "是",
     no: "否",
@@ -172,7 +177,7 @@ export function UsersTable({ accounts }: { accounts: AdminAccount[] }) {
     const direction = sort.direction === "descending" ? -1 : 1;
     return filtered.sort((a, b) => compare(a, b, sort.column as SortKey) * direction);
   }, [accounts, query, filter, sort]);
-  const paged = usePaged(rows);
+  const paged = usePaged(rows, `${query}|${filter}|${sort.column}|${sort.direction}`);
   const displayName = (account: AdminAccount) => account.name ?? (account.email ? account.email.split("@")[0] : shared.account(shortId(account.id)));
 
   const sum = (pick: (account: AdminAccount) => number) => accounts.reduce((total, account) => total + pick(account), 0);
@@ -186,7 +191,10 @@ export function UsersTable({ accounts }: { accounts: AdminAccount[] }) {
     try {
       await navigator.clipboard.writeText(id);
       toast.success(t.copied);
-    } catch { /* Clipboard access can be denied; the ID stays visible and selectable. */ }
+    } catch {
+      // Clipboard access can be denied: say so, and point to the ID, which stays visible and selectable.
+      toast.danger(t.copyFailed);
+    }
   }
 
   return (
@@ -199,11 +207,12 @@ export function UsersTable({ accounts }: { accounts: AdminAccount[] }) {
         <StatTile label={t.raters} value={format.number(accounts.filter((account) => account.ratings > 0).length)} caption={t.ratersCaption(format.number(sum((account) => account.ratings)))} />
       </section>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+      {/* The search and filter controls, exposed as a search landmark. */}
+      <search className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <SearchField aria-label={t.search} value={query} onChange={setQuery} className="sm:w-80">
           <SearchField.Group>
             <SearchField.SearchIcon />
-            <SearchField.Input placeholder={t.searchPlaceholder} />
+            <SearchField.Input placeholder={t.searchPlaceholder} spellCheck={false} autoCorrect="off" />
             <SearchField.ClearButton />
           </SearchField.Group>
         </SearchField>
@@ -223,10 +232,10 @@ export function UsersTable({ accounts }: { accounts: AdminAccount[] }) {
             </ListBox>
           </Select.Popover>
         </Select>
-      </div>
+      </search>
 
       <Table>
-        <Table.ScrollContainer>
+        <TableScroll>
           <Table.Content aria-label={t.table} className="min-w-[860px]" sortDescriptor={sort} onSortChange={setSort}>
             <Table.Header>
               {column("name", t.account, true)}
@@ -237,7 +246,9 @@ export function UsersTable({ accounts }: { accounts: AdminAccount[] }) {
               {column("last_active_at", t.lastActive)}
               <Table.Column className="text-end">{t.actions}</Table.Column>
             </Table.Header>
-            <Table.Body items={paged.rows} renderEmptyState={() => <NoResults />}>
+            <Table.Body items={paged.rows} dependencies={[locale]} renderEmptyState={() => (accounts.length === 0
+              ? <NoResults empty />
+              : <NoResults onReset={() => { setQuery(""); setFilter("all"); }} />)}>
               {(account) => (
                 <Table.Row id={account.id}>
                   <Table.Cell>
@@ -267,7 +278,7 @@ export function UsersTable({ accounts }: { accounts: AdminAccount[] }) {
               )}
             </Table.Body>
           </Table.Content>
-        </Table.ScrollContainer>
+        </TableScroll>
         <Table.Footer>
           <TablePager paged={paged} />
         </Table.Footer>

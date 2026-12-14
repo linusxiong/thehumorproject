@@ -5,11 +5,10 @@ import {
   Alert, AlertDialog, Button, Chip, Description, FieldError, Form, Input, Label, ListBox, Modal, SearchField, Select, Spinner, Table, TextArea,
   TextField, Typography, toast, type SortDescriptor,
 } from "@heroui/react";
-import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { fieldProblem, resources, type FieldSpec, type ResourceName } from "@/lib/admin-resources";
 import { useLocale, type Messages } from "../locale";
-import { NoResults, PageHeading, TablePager, TimeText, useFormat, useHydrated, usePaged } from "./admin-ui";
+import { NoResults, PageHeading, TablePager, TableScroll, TimeText, useFormat, useHydrated, usePaged, useRowFeedback } from "./admin-ui";
 
 // Generic create/read/update/delete table for the simple admin resources in lib/admin-resources.ts.
 // Each page supplies its columns, form fields, and wording; this component owns search, sorting, paging,
@@ -38,7 +37,19 @@ export type ResourceField = {
   // A select instead of a text input.
   options?: { id: string; label: string }[];
   lang?: string;
+  // Single-line fields that hold an identifier rather than prose: no autocorrect, capitalization, spellcheck, or
+  // autofill, plus the matching on-screen keyboard.
+  input?: "email" | "domain" | "identifier";
 };
+
+// Input attributes per identifier kind. The email field uses inputMode instead of type="email" so the browser's own
+// email validation does not compete with the field's shared validation (lib/admin-resources.ts).
+const identifierInput = { autoCorrect: "off", autoCapitalize: "none", spellCheck: false, autoComplete: "off" } as const;
+const inputProps = {
+  email: { ...identifierInput, inputMode: "email" },
+  domain: { ...identifierInput, inputMode: "url" },
+  identifier: identifierInput,
+} as const;
 
 // The wording a page provides, already in the interface language.
 export type ResourceText = {
@@ -171,11 +182,13 @@ function errorText(t: Text, text: ResourceText, error: unknown, action: "save" |
   return (status !== null && t.errors[status]) || t.genericError;
 }
 
+// A failed save or delete, shown inside its dialog. It fades in (opacity only) so it reads as a response to the
+// button rather than a layout jump.
 export function Failure({ message }: { message: string | null }) {
   const t = messages[useLocale()];
   if (!message) return null;
   return (
-    <Alert status="danger">
+    <Alert status="danger" className="animate-fade-in">
       <Alert.Indicator />
       <Alert.Content>
         <Alert.Title>{t.failedTitle}</Alert.Title>
@@ -201,8 +214,8 @@ export function ResourceManager<T extends Row>({ resource, rows, columns, fields
 }) {
   const t = messages[useLocale()];
   const format = useFormat();
-  const router = useRouter();
   const hydrated = useHydrated();
+  const feedback = useRowFeedback();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortDescriptor | undefined>(undefined);
   const [editing, setEditing] = useState<T | "new" | null>(null);
@@ -221,8 +234,7 @@ export function ResourceManager<T extends Row>({ resource, rows, columns, fields
       return direction * (typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), format.locale));
     });
   }, [rows, query, sort, columns, searchText, format.locale]);
-  const paged = usePaged(filtered);
-  const refresh = () => { setEditing(null); setDeleting(null); router.refresh(); };
+  const paged = usePaged(filtered, `${query}|${sort?.column ?? ""}|${sort?.direction ?? ""}`, feedback.focusIndex(filtered, (row) => [row.id]));
 
   return (
     <div className="flex flex-col gap-6">
@@ -233,18 +245,19 @@ export function ResourceManager<T extends Row>({ resource, rows, columns, fields
         </Button>
       )} />
       {notice}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      {/* The search and filter controls, exposed as a search landmark. */}
+      <search className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <SearchField aria-label={text.search} value={query} onChange={setQuery} className="sm:w-80">
           <SearchField.Group>
             <SearchField.SearchIcon />
-            <SearchField.Input placeholder={text.searchPlaceholder} />
+            <SearchField.Input placeholder={text.searchPlaceholder} spellCheck={false} autoCorrect="off" />
             <SearchField.ClearButton />
           </SearchField.Group>
         </SearchField>
         <Chip size="sm" variant="soft" className="w-fit">{text.count(format.number(filtered.length))}</Chip>
-      </div>
+      </search>
       <Table>
-        <Table.ScrollContainer>
+        <TableScroll busy={feedback.refreshing}>
           <Table.Content aria-label={text.table} className="min-w-[720px]" sortDescriptor={sort} onSortChange={setSort}>
             <Table.Header>
               {columns.map((column) => (
@@ -258,9 +271,20 @@ export function ResourceManager<T extends Row>({ resource, rows, columns, fields
               <Table.Column>{t.updated}</Table.Column>
               <Table.Column className="text-end">{t.actions}</Table.Column>
             </Table.Header>
-            <Table.Body items={paged.rows} renderEmptyState={() => <NoResults>{rows.length === 0 ? text.empty : undefined}</NoResults>}>
+            <Table.Body items={paged.rows} dependencies={[t, ...feedback.dependencies]} renderEmptyState={() => (rows.length === 0
+              ? (
+                <NoResults empty action={(
+                  <Button size="sm" onPress={() => setEditing("new")}>
+                    <Plus aria-hidden className="size-4" />
+                    {text.add}
+                  </Button>
+                )}>
+                  {text.empty}
+                </NoResults>
+              )
+              : <NoResults onReset={() => setQuery("")} />)}>
               {(row) => (
-                <Table.Row id={row.id}>
+                <Table.Row id={row.id} className={feedback.rowClass(row.id)}>
                   {[
                     ...columns.map((column) => <Table.Cell key={column.id} className={column.className}>{column.render(row)}</Table.Cell>),
                     <Table.Cell key="updated" className="whitespace-nowrap"><TimeText iso={row.updated_at ?? row.created_at} /></Table.Cell>,
@@ -279,7 +303,7 @@ export function ResourceManager<T extends Row>({ resource, rows, columns, fields
               )}
             </Table.Body>
           </Table.Content>
-        </Table.ScrollContainer>
+        </TableScroll>
         <Table.Footer>
           <TablePager paged={paged} />
         </Table.Footer>
@@ -288,17 +312,18 @@ export function ResourceManager<T extends Row>({ resource, rows, columns, fields
       {editing && (
         <EditModal key={editing === "new" ? "new" : editing.id} resource={resource} fields={fields} text={text}
           row={editing === "new" ? null : { id: editing.id, label: label(editing) }}
-          initial={editing === "new" ? emptyDraft : toDraft(editing)} onClose={() => setEditing(null)} onSaved={refresh} />
+          initial={editing === "new" ? emptyDraft : toDraft(editing)} onClose={() => setEditing(null)}
+          onSaved={(id, created) => { setEditing(null); feedback.mark(created ? "created" : "edited", id); }} />
       )}
       <DeleteDialog resource={resource} text={text} row={deleting ? { id: deleting.id, label: label(deleting) } : null}
-        onClose={() => setDeleting(null)} onDeleted={refresh} />
+        onClose={() => setDeleting(null)} onDeleted={(id) => { setDeleting(null); feedback.mark("removed", id); }} />
     </div>
   );
 }
 
 function EditModal({ resource, fields, text, row, initial, onClose, onSaved }: {
   resource: ResourceName; fields: ResourceField[]; text: ResourceText; row: { id: number; label: string } | null; initial: Draft;
-  onClose: () => void; onSaved: () => void;
+  onClose: () => void; onSaved: (id: number, created: boolean) => void;
 }) {
   const t = messages[useLocale()];
   const [draft, setDraft] = useState(initial);
@@ -322,9 +347,10 @@ function EditModal({ resource, fields, text, row, initial, onClose, onSaved }: {
     setPending(true);
     setFailure(null);
     try {
-      await sendJson(row ? `/api/admin/${resource}/${row.id}` : `/api/admin/${resource}`, row ? "PATCH" : "POST", draft);
+      // A create answers with the new row, whose id lets the table find and flash it.
+      const saved = await sendJson(row ? `/api/admin/${resource}/${row.id}` : `/api/admin/${resource}`, row ? "PATCH" : "POST", draft) as Partial<Row> | null;
       toast.success(row ? text.saved : text.created);
-      onSaved();
+      onSaved(row?.id ?? saved?.id ?? -1, row === null);
     } catch (error) {
       setFailure(errorText(t, text, error, "save"));
     } finally {
@@ -376,7 +402,7 @@ function EditModal({ resource, fields, text, row, initial, onClose, onSaved }: {
                     validate={(next) => problem(field.name, next)}>
                     <Label>{field.label}</Label>
                     {field.rows ? <TextArea rows={field.rows} lang={field.lang} placeholder={field.placeholder} />
-                      : <Input lang={field.lang} placeholder={field.placeholder} />}
+                      : <Input lang={field.lang} placeholder={field.placeholder} {...(field.input ? inputProps[field.input] : {})} />}
                     {(field.description || optional) && <Description>{[field.description, optional ? t.optional : null].filter(Boolean).join(" ")}</Description>}
                     <FieldError />
                   </TextField>
@@ -403,7 +429,7 @@ function EditModal({ resource, fields, text, row, initial, onClose, onSaved }: {
 }
 
 function DeleteDialog({ resource, text, row, onClose, onDeleted }: {
-  resource: ResourceName; text: ResourceText; row: { id: number; label: string } | null; onClose: () => void; onDeleted: () => void;
+  resource: ResourceName; text: ResourceText; row: { id: number; label: string } | null; onClose: () => void; onDeleted: (id: number) => void;
 }) {
   const t = messages[useLocale()];
   const [pending, setPending] = useState(false);
@@ -416,7 +442,7 @@ function DeleteDialog({ resource, text, row, onClose, onDeleted }: {
     try {
       await sendJson(`/api/admin/${resource}/${row.id}`, "DELETE");
       toast.success(text.deleted);
-      onDeleted();
+      onDeleted(row.id);
     } catch (error) {
       setFailure(errorText(t, text, error, "delete"));
     } finally {

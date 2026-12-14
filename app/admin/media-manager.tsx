@@ -2,13 +2,14 @@
 
 import { Eye, Pencil, Sparkles, TrashBin } from "@gravity-ui/icons";
 import { Alert, AlertDialog, Button, Chip, Description, FieldError, Form, Label, Modal, SearchField, Spinner, Table, Tabs, TextArea, TextField, Typography, toast, type SortDescriptor } from "@heroui/react";
-import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { mediaLimits, type MediaItem } from "@/lib/admin-types";
 import { audiences, explanationLength, isAudienceId, jokeLength, localized, type AudienceId, type JokeOrigin } from "@/lib/jokes";
 import { sourceName } from "../cultures";
 import { audienceNames, htmlLang, useLocale, type Messages } from "../locale";
-import { CultureLabel, FilterSelect, NoResults, PageHeading, plural, RatingCounts, TablePager, TimeText, useFormat, useHydrated, usePaged } from "./admin-ui";
+import {
+  CultureLabel, FilterSelect, NoResults, PageHeading, plural, RatingCounts, TablePager, TableScroll, TimeText, useFormat, useHydrated, usePaged, useRowFeedback,
+} from "./admin-ui";
 
 type OriginFilter = "all" | JokeOrigin;
 type Draft = { body: string; gloss: Record<AudienceId, string>; punchline_core: Record<AudienceId, string>; notes: Record<AudienceId, string> };
@@ -265,7 +266,7 @@ export function MediaManager({ items }: { items: MediaItem[] }) {
   const locale = useLocale();
   const t = messages[locale];
   const format = useFormat();
-  const router = useRouter();
+  const feedback = useRowFeedback();
   const [query, setQuery] = useState("");
   const [culture, setCulture] = useState<AudienceId | "all">("all");
   const [origin, setOrigin] = useState<OriginFilter>("all");
@@ -286,7 +287,9 @@ export function MediaManager({ items }: { items: MediaItem[] }) {
     const value = (item: MediaItem) => (key === "ratings" ? item.funny + item.not_funny : key === "id" ? item.id : 0);
     return filtered.sort((a, b) => direction * (key === "created_at" ? a.created_at.localeCompare(b.created_at) || a.id - b.id : value(a) - value(b)));
   }, [items, query, culture, origin, sort]);
-  const paged = usePaged(rows);
+  // Versions are keyed by id; a new joke's versions are found through the joke ("joke:<id>") until the refresh brings them.
+  const rowKeys = (item: MediaItem) => [item.id, `joke:${item.joke.id}`];
+  const paged = usePaged(rows, `${query}|${culture}|${origin}|${sort.column}|${sort.direction}`, feedback.focusIndex(rows, rowKeys));
 
   const sortable = (id: SortKey, label: string, isRowHeader = false) => (
     <Table.Column id={id} allowsSorting={hydrated} isRowHeader={isRowHeader}>
@@ -304,11 +307,12 @@ export function MediaManager({ items }: { items: MediaItem[] }) {
         </Button>
       )} />
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+      {/* The search and filter controls, exposed as a search landmark. */}
+      <search className="flex flex-col gap-3 lg:flex-row lg:items-center">
         <SearchField aria-label={t.search} value={query} onChange={setQuery} className="lg:w-80">
           <SearchField.Group>
             <SearchField.SearchIcon />
-            <SearchField.Input placeholder={t.searchPlaceholder} />
+            <SearchField.Input placeholder={t.searchPlaceholder} spellCheck={false} autoCorrect="off" />
             <SearchField.ClearButton />
           </SearchField.Group>
         </SearchField>
@@ -319,10 +323,10 @@ export function MediaManager({ items }: { items: MediaItem[] }) {
             options={(Object.keys(t.origins) as OriginFilter[]).map((id) => ({ id, label: t.origins[id] }))} />
           <Chip size="sm" variant="soft">{t.count(format.number(rows.length))}</Chip>
         </div>
-      </div>
+      </search>
 
       <Table>
-        <Table.ScrollContainer>
+        <TableScroll busy={feedback.refreshing}>
           <Table.Content aria-label={t.table} className="min-w-[980px]" sortDescriptor={sort} onSortChange={setSort}>
             <Table.Header>
               {sortable("id", t.id, true)}
@@ -332,9 +336,11 @@ export function MediaManager({ items }: { items: MediaItem[] }) {
               {sortable("created_at", t.created)}
               <Table.Column className="text-end">{t.actions}</Table.Column>
             </Table.Header>
-            <Table.Body items={paged.rows} renderEmptyState={() => <NoResults />}>
+            <Table.Body items={paged.rows} dependencies={[locale, ...feedback.dependencies]} renderEmptyState={() => (items.length === 0
+              ? <NoResults empty />
+              : <NoResults onReset={() => { setQuery(""); setCulture("all"); setOrigin("all"); }} />)}>
               {(item) => (
-                <Table.Row id={item.id}>
+                <Table.Row id={item.id} className={feedback.rowClass(...rowKeys(item))}>
                   <Table.Cell className="font-medium tabular-nums">#{item.id}</Table.Cell>
                   <Table.Cell>
                     <div className="flex max-w-md flex-col gap-1">
@@ -373,7 +379,7 @@ export function MediaManager({ items }: { items: MediaItem[] }) {
               )}
             </Table.Body>
           </Table.Content>
-        </Table.ScrollContainer>
+        </TableScroll>
         <Table.Footer>
           <TablePager paged={paged} />
         </Table.Footer>
@@ -381,9 +387,13 @@ export function MediaManager({ items }: { items: MediaItem[] }) {
 
       <ViewModal item={viewing} onClose={() => setViewing(null)} originLabel={viewing ? originLabel(viewing) : ""}
         onEdit={() => { setEditing(viewing); setViewing(null); }} />
-      {editing && <EditModal key={editing.id} item={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />}
-      <DeleteDialog item={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); router.refresh(); }} />
-      {creating && <CreateModal onClose={() => setCreating(false)} onCreated={() => { setCreating(false); router.refresh(); }} />}
+      {editing && (
+        <EditModal key={editing.id} item={editing} onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); feedback.mark("edited", editing.id); }} />
+      )}
+      <DeleteDialog item={deleting} onClose={() => setDeleting(null)}
+        onDeleted={(id) => { setDeleting(null); feedback.mark("removed", id); }} />
+      {creating && <CreateModal onClose={() => setCreating(false)} onCreated={(jokeId) => { setCreating(false); feedback.mark("created", `joke:${jokeId}`); }} />}
     </div>
   );
 }
@@ -457,7 +467,7 @@ function Failure({ message }: { message: string | null }) {
   const t = messages[useLocale()];
   if (!message) return null;
   return (
-    <Alert status="danger">
+    <Alert status="danger" className="animate-fade-in">
       <Alert.Indicator />
       <Alert.Content>
         <Alert.Title>{t.failedTitle}</Alert.Title>
@@ -568,7 +578,7 @@ function EditModal({ item, onClose, onSaved }: { item: MediaItem; onClose: () =>
   );
 }
 
-function DeleteDialog({ item, onClose, onDeleted }: { item: MediaItem | null; onClose: () => void; onDeleted: () => void }) {
+function DeleteDialog({ item, onClose, onDeleted }: { item: MediaItem | null; onClose: () => void; onDeleted: (id: number) => void }) {
   const locale = useLocale();
   const t = messages[locale];
   const format = useFormat();
@@ -582,7 +592,7 @@ function DeleteDialog({ item, onClose, onDeleted }: { item: MediaItem | null; on
     try {
       await send(`/api/admin/media/${item.id}`, "DELETE");
       toast.success(t.deleted);
-      onDeleted();
+      onDeleted(item.id);
     } catch (error) {
       setFailure(errorText(t, error));
     } finally {
@@ -624,7 +634,7 @@ function DeleteDialog({ item, onClose, onDeleted }: { item: MediaItem | null; on
   );
 }
 
-function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (jokeId: number) => void }) {
   const locale = useLocale();
   const t = messages[locale];
   const [joke, setJoke] = useState("");
@@ -639,7 +649,7 @@ function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
     try {
       const result = await send("/api/admin/media", "POST", { body: joke, explanation: explanation.trim() || null });
       toast.success(t.generated(result.versions));
-      onCreated();
+      onCreated(result.jokeId);
     } catch (error) {
       setFailure(errorText(t, error));
     } finally {

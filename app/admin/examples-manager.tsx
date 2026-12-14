@@ -111,7 +111,7 @@ export function ExamplesManager({ rows }: { rows: GenerationExample[] }) {
   const locale = useLocale();
   const t = messages[locale];
   // The ten newest, matching the order the database sends them in.
-  const sent = new Set([...rows].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id).slice(0, 10).map((row) => row.id));
+  const sent = new Set(rows.toSorted((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id).slice(0, 10).map((row) => row.id));
   return (
     <ResourceManager<GenerationExample> resource="generation-examples" rows={rows} text={t}
       label={(row) => `#${row.id}`}

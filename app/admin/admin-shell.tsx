@@ -4,9 +4,9 @@ import {
   ArrowRightFromSquare, ArrowUpRightFromSquare, Book, Comments, Cpu, Envelope, Globe, House, LayoutSideContentLeft, ListTimeline, NodesRight, Persons,
   Picture, Server, Sliders, Sparkles, SquareArticle, ThumbsUp,
 } from "@gravity-ui/icons";
-import { Button, buttonVariants, Drawer, ListBox, Select, Separator, Typography, toast } from "@heroui/react";
+import { Button, buttonVariants, Drawer, ListBox, Select, Separator, Spinner, Typography, toast } from "@heroui/react";
 import Image from "next/image";
-import NextLink from "next/link";
+import NextLink, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ComponentType, type ReactNode, type SVGProps } from "react";
 import type { AdminUser } from "@/lib/admin-types";
@@ -136,6 +136,19 @@ const nav: NavSection[] = [
 
 const locales = Object.keys(nativeNames) as Locale[];
 
+// Admin pages are dynamic, so a sidebar click can wait on the server. While it does, the clicked item shows a small
+// spinner over its end padding, so labels keep their full width and nothing shifts. It fades in only after 150 ms,
+// so fast navigations never flash it. The active item itself changes instantly when the page arrives; nothing slides.
+function NavPending() {
+  const { pending } = useLinkStatus();
+  return (
+    <span aria-hidden className="pointer-events-none absolute inset-y-0 end-2 flex items-center">
+      {/* The fade sits on a wrapper: the spinner's own animation property carries its spin. */}
+      {pending && <span className="flex animate-fade-in" style={{ animationDelay: "150ms" }}><Spinner size="sm" color="current" /></span>}
+    </span>
+  );
+}
+
 function Sidebar({ user, onNavigate }: { user: AdminUser; onNavigate?: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -152,7 +165,7 @@ function Sidebar({ user, onNavigate }: { user: AdminUser; onNavigate?: () => voi
   }
 
   const item = (active: boolean) =>
-    buttonVariants({ variant: active ? "secondary" : "ghost", fullWidth: true, className: "justify-start gap-2.5 font-normal" });
+    buttonVariants({ variant: active ? "secondary" : "ghost", fullWidth: true, className: "relative justify-start gap-2.5 font-normal" });
 
   return (
     <div className="flex h-full flex-col gap-6 overflow-y-auto p-4">
@@ -173,8 +186,9 @@ function Sidebar({ user, onNavigate }: { user: AdminUser; onNavigate?: () => voi
                 return (
                   <li key={key}>
                     <NextLink href={href} aria-current={active ? "page" : undefined} className={item(active)} onClick={onNavigate}>
-                      <Icon aria-hidden className="size-4" />
-                      {t[key]}
+                      <Icon aria-hidden className="size-4 shrink-0" />
+                      <span className="min-w-0 truncate">{t[key]}</span>
+                      <NavPending />
                     </NextLink>
                   </li>
                 );
@@ -214,9 +228,9 @@ export function AdminShell({ user, children }: { user: AdminUser; children: Reac
   }
 
   return (
-    <div className="flex min-h-screen w-full">
+    <div className="flex min-h-dvh w-full">
       {!collapsed && (
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 lg:block">
+        <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 lg:block">
           <Sidebar user={user} />
         </aside>
       )}
@@ -236,7 +250,7 @@ export function AdminShell({ user, children }: { user: AdminUser; children: Reac
               <LayoutSideContentLeft aria-hidden className="size-4" />
             </Button>
             <NextLink href="/admin" className="flex items-center gap-2 font-semibold">
-              <Image src="/brand/logo-mark.png" alt="" width={24} height={24} className="size-6" />
+              <Image src="/brand/logo-mark.png" alt="" width={24} height={24} loading="eager" className="size-6" />
               <span className="hidden sm:inline">{localizedBrandName[locale]}</span>
               <span className="font-normal text-muted">{t.console}</span>
             </NextLink>

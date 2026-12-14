@@ -136,7 +136,7 @@ export function PromptChains({ chains }: { chains: PromptChain[] }) {
           </a>
         </div>
       )} />
-      {chains.length === 0 && <Card><NoResults>{t.empty}</NoResults></Card>}
+      {chains.length === 0 && <Card><NoResults empty>{t.empty}</NoResults></Card>}
       {purposes.map((purpose) => {
         const group = chains.filter((chain) => chain.purpose === purpose);
         if (group.length === 0) return null;

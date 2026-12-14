@@ -191,7 +191,7 @@ export function SignupDomainsManager({ rows, summary }: { rows: SignupDomain[]; 
       toDraft={(row) => ({ domain: row.domain })}
       emptyDraft={{ domain: "" }}
       columns={[{ id: "domain", label: t.domain, isRowHeader: true, sortValue: (row) => row.domain, render: (row) => <span className="font-medium">@{row.domain}</span> }]}
-      fields={[{ name: "domain", label: t.domain, description: t.domainHint, placeholder: "example.edu" }]}
+      fields={[{ name: "domain", label: t.domain, description: t.domainHint, placeholder: "example.edu", input: "domain" }]}
     />
   );
 }
@@ -206,7 +206,7 @@ export function WhitelistedEmailsManager({ rows, summary }: { rows: WhitelistedE
       toDraft={(row) => ({ email: row.email })}
       emptyDraft={{ email: "" }}
       columns={[{ id: "email", label: t.email, isRowHeader: true, sortValue: (row) => row.email, render: (row) => <span className="font-medium">{row.email}</span> }]}
-      fields={[{ name: "email", label: t.email, description: t.emailHint, placeholder: "guest@example.com" }]}
+      fields={[{ name: "email", label: t.email, description: t.emailHint, placeholder: "guest@example.com", input: "email" }]}
     />
   );
 }

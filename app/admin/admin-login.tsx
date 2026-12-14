@@ -86,8 +86,9 @@ export function AdminLogin({ failed, denied }: { failed: boolean; denied: AdminU
   }
 
   return (
-    <main id="main" className="flex min-h-screen items-center justify-center px-4 py-12">
-      <Card className="w-full max-w-md gap-6 p-6">
+    <main id="main" className="flex min-h-dvh items-center justify-center px-4 py-12">
+      {/* Seen about once a day, so the card may arrive with the shared rise (a fade alone under reduced motion). */}
+      <Card className="w-full max-w-md animate-rise-in gap-6 p-6">
         <Card.Header className="flex flex-col items-start gap-4">
           <div className="flex items-center gap-2 font-semibold">
             <Image src="/brand/logo-mark.png" alt="" width={32} height={32} loading="eager" className="size-8" />

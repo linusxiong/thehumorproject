@@ -120,6 +120,148 @@
   from { opacity: 0; transform: translateY(6px); }
 }
 
+/* Motion: admin area. */
+/* A professional tool used many times a day: motion is short (150–240 ms), functional, and never on keyboard
+   navigation. Page changes, the sidebar's active item, and KPI numbers stay instant on purpose. */
+
+/* Activity chart columns (charts.tsx). Each column is a rounded bar clipped at the baseline and placed with
+   translateY, so its rounded data end never distorts. Switching the metric slides every column to its new height
+   with a transition, which retargets if the user switches again mid-flight. When the chart first draws (it
+   measures its width after hydration) or a new range brings new days, the columns rise from the baseline in a
+   left-to-right sweep of at most 120 ms. Reduced motion: no movement; columns fade in and change height at once. */
+.admin-column {
+  transform: translateY(var(--column-y));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .admin-column {
+    transition: transform 240ms var(--ease-out-strong);
+  }
+  @starting-style {
+    .admin-column {
+      transform: translateY(var(--column-drop));
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-column {
+    transition: opacity 160ms var(--ease-out-strong);
+  }
+  @starting-style {
+    .admin-column {
+      opacity: 0;
+    }
+  }
+}
+
+/* Table rows a change touched (useRowFeedback in admin-ui.tsx). After the list refreshes, a created row fades in
+   under a brief accent wash and an edited row gets the wash alone, so the eye finds it. A deleted row fades out as
+   soon as the delete succeeds instead of lingering until the refresh removes it; exits are faster than entrances.
+   Opacity only, so reduced motion keeps all three. */
+.admin-row-created > .table__cell,
+.admin-row-edited > .table__cell {
+  position: relative;
+}
+.admin-row-created > .table__cell::after,
+.admin-row-edited > .table__cell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent-soft);
+  pointer-events: none;
+  animation: admin-row-wash 1200ms var(--ease-out-strong) both;
+}
+.admin-row-created > .table__cell {
+  animation: admin-row-in 200ms var(--ease-out-strong) both;
+}
+.admin-row-removed > .table__cell {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--ease-out-strong);
+}
+@keyframes admin-row-wash {
+  0% { opacity: 0; }
+  12%, 45% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes admin-row-in {
+  from { opacity: 0; }
+}
+
+/* Wide tables scroll sideways inside the page; a soft shadow at an edge says more columns (often the row actions)
+   are out of view there. The shadows follow the scroll position through a scroll-driven animation, so there is no
+   scroll listener, and show nothing when the table fits. Browsers without scroll-driven animations or
+   timeline-scope keep the visible scrollbar as the only hint. Opacity only, tied to the user's own scrolling. */
+@supports (animation-timeline: scroll()) and (timeline-scope: --admin-table-x) {
+  .admin-table-scroll {
+    position: relative;
+    timeline-scope: --admin-table-x;
+
+    & > .table__scroll-container {
+      scroll-timeline: --admin-table-x inline;
+    }
+
+    &::before,
+    &::after {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      z-index: 1;
+      inline-size: 1rem;
+      pointer-events: none;
+      opacity: 0;
+      animation: admin-edge-shadow linear both;
+      animation-timeline: --admin-table-x;
+    }
+
+    &::before {
+      inset-inline-start: 0;
+      background: radial-gradient(farthest-side at 0 50%, light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.5)), transparent);
+      animation-range: 0 2rem;
+    }
+
+    &::after {
+      inset-inline-end: 0;
+      background: radial-gradient(farthest-side at 100% 50%, light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.5)), transparent);
+      animation-direction: reverse;
+      animation-range: calc(100% - 2rem) 100%;
+    }
+  }
+}
+@keyframes admin-edge-shadow {
+  to { opacity: 1; }
+}
+
+/* A chosen photo's preview pops in (upload dialog); reduced motion keeps the fade without the scale. */
+.admin-pop-in {
+  animation: admin-pop-in 200ms var(--ease-out-strong) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-pop-in {
+    --admin-pop-scale: 1;
+  }
+}
+@keyframes admin-pop-in {
+  from { opacity: 0; scale: var(--admin-pop-scale, 0.96); }
+}
+
+/* The photo drop zone lights up while a file is dragged over it: a color change, so a plain ease on opacity. */
+.admin-drop-zone::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 2px solid var(--accent);
+  border-radius: inherit;
+  background: var(--accent-soft);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.admin-drop-zone[data-dragging]::after {
+  opacity: 1;
+}
+/* End of the admin area. */
+
 /* Rating feedback: the laughing face bounces and a copy floats up; the meh face shakes its head.
    The bounce answers the press, so it starts fast (strong ease-out per keyframe) and settles within half a
    second; the shake is on-screen movement (ease-in-out); the floating copy is decoration and may linger. */

@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 // Small, dependency-free charts for the admin dashboard. Marks follow one spec: columns at most 24px wide with
 // 4px rounded data ends, 2px lines, hairline gridlines, values in text colors, and a hover/focus readout.
+// Motion stays functional: columns rise once when the chart draws and glide when the metric changes; hover,
+// focus, and arrow-key readouts change instantly.
 
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -29,6 +31,10 @@ function niceMax(value: number) {
 // label is the axis text; tooltip, when set, replaces it in the readout and the data table (e.g. "Week of Oct 3").
 export type ColumnDatum = { key: string; label: string; value: number; tooltip?: string };
 
+// The rise sweeps left to right over at most this long, so the whole entrance ends within about 360 ms.
+const sweepMs = 120;
+const riseMs = 240;
+
 // Column chart with a left axis, sparse date labels, and one readout for the hovered or focused column.
 // Arrow keys move the readout when the chart has focus; a visually hidden table lists every value.
 export function ColumnChart({ data, color, ariaLabel, formatValue, height = 220 }: {
@@ -36,15 +42,29 @@ export function ColumnChart({ data, color, ariaLabel, formatValue, height = 220 
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [active, setActive] = useState<number | null>(null);
+  const clipId = `columns-${useId().replace(/[^\w-]/g, "")}`;
+  // The set of days on the axis. New days (first draw, another range) rise in with a sweep; the same days under
+  // another metric keep their columns, which glide to their new heights (see .admin-column in globals.css).
+  const days = `${data.length}:${data[0]?.key ?? ""}`;
+  const [settledDays, setSettledDays] = useState<string | null>(null);
+  const sweeping = width > 0 && settledDays !== days;
+  useEffect(() => {
+    if (!sweeping) return;
+    // After the entrance, metric changes move every column together, without the sweep's delays.
+    const timer = setTimeout(() => setSettledDays(days), sweepMs + riseMs);
+    return () => clearTimeout(timer);
+  }, [sweeping, days]);
   const axisWidth = 36;
   const bottom = 24;
   const top = 8;
   const plotWidth = Math.max(0, width - axisWidth);
   const plotHeight = height - top - bottom;
+  const baseline = top + plotHeight;
   const max = niceMax(Math.max(0, ...data.map((datum) => datum.value)));
   const ticks = [0, max / 4, max / 2, (3 * max) / 4, max];
   const slot = data.length > 0 ? plotWidth / data.length : 0;
   const barWidth = Math.max(1, Math.min(24, slot - 2));
+  const radius = Math.min(4, barWidth / 2);
   const labelEvery = Math.max(1, Math.ceil(56 / Math.max(slot, 1)));
   const y = (value: number) => top + plotHeight - (value / max) * plotHeight;
   const shown = active === null ? null : data[active];
@@ -57,10 +77,16 @@ export function ColumnChart({ data, color, ariaLabel, formatValue, height = 220 
   }
 
   return (
-    <div ref={ref} className="relative w-full" style={{ height }} tabIndex={0} role="group" aria-label={ariaLabel}
+    <div ref={ref} className="relative w-full rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
+      style={{ height }} tabIndex={0} role="group" aria-label={ariaLabel}
       onKeyDown={onKeyDown} onBlur={() => setActive(null)} onPointerLeave={() => setActive(null)}>
       {width > 0 && (
         <svg width={width} height={height} aria-hidden="true" className="overflow-visible">
+          <defs>
+            <clipPath id={clipId}>
+              <rect x={axisWidth} y={0} width={plotWidth} height={baseline} />
+            </clipPath>
+          </defs>
           {ticks.map((tick) => (
             <g key={tick}>
               <line x1={axisWidth} x2={width} y1={y(tick)} y2={y(tick)} stroke="var(--separator)" strokeWidth={1} />
@@ -69,17 +95,23 @@ export function ColumnChart({ data, color, ariaLabel, formatValue, height = 220 
               </text>
             </g>
           ))}
+          {/* Each column is a full-height rounded bar clipped at the baseline and lowered by translateY, so it moves
+              on the compositor-friendly transform and keeps its rounded data end at any height. A new set of days
+              remounts the group, so its columns rise in afresh. */}
+          <g key={days} clipPath={`url(#${clipId})`} style={{ "--column-drop": `${plotHeight + radius}px` } as CSSProperties}>
+            {data.map((datum, index) => (
+              <rect key={datum.key} className="admin-column" x={axisWidth + index * slot + (slot - barWidth) / 2} y={top}
+                width={barWidth} height={plotHeight + radius} rx={radius} fill={color} fillOpacity={active === null || active === index ? 1 : 0.45}
+                style={{
+                  "--column-y": `${plotHeight - (datum.value / max) * plotHeight}px`,
+                  transitionDelay: sweeping ? `${Math.round((index / data.length) * sweepMs)}ms` : undefined,
+                } as CSSProperties} />
+            ))}
+          </g>
           {data.map((datum, index) => {
             const x = axisWidth + index * slot + (slot - barWidth) / 2;
-            const barHeight = (datum.value / max) * plotHeight;
-            const radius = Math.min(4, barWidth / 2, barHeight);
-            const baseline = top + plotHeight;
             return (
               <g key={datum.key}>
-                {barHeight > 0 && (
-                  <path fill={color} opacity={active === null || active === index ? 1 : 0.45}
-                    d={`M${x},${baseline}V${baseline - barHeight + radius}q0,-${radius} ${radius},-${radius}h${barWidth - 2 * radius}q${radius},0 ${radius},${radius}V${baseline}Z`} />
-                )}
                 {index % labelEvery === 0 && (
                   <text x={x + barWidth / 2} y={height - 6} textAnchor="middle" className="fill-muted text-[11px]">{datum.label}</text>
                 )}
@@ -127,6 +159,13 @@ export function Sparkline({ values, color }: { values: number[]; color: string }
 
 export type BarRow = { key: string; label: ReactNode; value: number; display: string; color: string; detail?: string };
 
+// The fill of a horizontal bar: the whole track, clipped to the value's share with a rounded data end. A refresh
+// that changes the value wipes the clip to its new length instead of resizing the element (no layout work).
+export function barClip(share: number, radius = 4) {
+  const hidden = 100 - Math.min(1, Math.max(0, share)) * 100;
+  return `inset(0 ${hidden}% 0 0 round 0 ${radius}px ${radius}px 0)`;
+}
+
 // Horizontal bars with the label above and the value at the bar's end. An optional reference marks a baseline value.
 export function BarRows({ rows, max, reference }: { rows: BarRow[]; max?: number; reference?: { value: number; label: string } }) {
   const top = max ?? Math.max(1, ...rows.map((row) => row.value), reference?.value ?? 0);
@@ -139,9 +178,8 @@ export function BarRows({ rows, max, reference }: { rows: BarRow[]; max?: number
             <span className="shrink-0 font-medium tabular-nums">{row.display}</span>
           </div>
           <div className="relative h-2.5 w-full">
-            {row.value > 0 && (
-              <div className="absolute inset-y-0 left-0 rounded-e-[4px] transition-[width]" style={{ width: `${(row.value / top) * 100}%`, background: row.color }} />
-            )}
+            <div className="absolute inset-0 duration-200 ease-out-strong motion-safe:transition-[clip-path]"
+              style={{ background: row.color, clipPath: barClip(top > 0 ? row.value / top : 0) }} />
             {reference && (
               <div className="absolute -inset-y-1 w-px bg-foreground/40" style={{ left: `${(reference.value / top) * 100}%` }} aria-hidden="true" />
             )}

@@ -246,7 +246,7 @@ export function Dashboard({ stats, range, name }: { stats: DashboardStats; range
   const share = (count: number, total: number) => format.percent(total > 0 ? count / total : 0);
 
   return (
-    <div className={`flex flex-col gap-6 transition-opacity ${pending ? "opacity-60" : ""}`} aria-busy={pending}>
+    <div className={`flex flex-col gap-6 transition-opacity duration-200 ease-out-strong ${pending ? "opacity-60" : ""}`} aria-busy={pending}>
       <PageHeading title={greeting} description={t.intro} actions={(
         <>
           <Tabs selectedKey={String(range)} onSelectionChange={(key) => startTransition(() => router.push(`/admin?range=${key}`, { scroll: false }))}>
@@ -300,18 +300,18 @@ export function Dashboard({ stats, range, name }: { stats: DashboardStats; range
             <dl className="flex flex-wrap gap-x-8 gap-y-2">
               <div className="flex flex-col">
                 <dt className="order-2 text-xs text-muted">{t.inPeriod}</dt>
-                <dd className="text-lg font-semibold">{format.number(metric === "jokes" ? period.jokes : period.ratings)}</dd>
+                <dd className="text-lg font-semibold tabular-nums">{format.number(metric === "jokes" ? period.jokes : period.ratings)}</dd>
               </div>
               <div className="flex flex-col">
                 <dt className="order-2 text-xs text-muted">{t.average(weekly)}</dt>
-                <dd className="text-lg font-semibold">
+                <dd className="text-lg font-semibold tabular-nums">
                   {format.number(Math.round((chartSeries.reduce((sum, datum) => sum + datum.value, 0) / Math.max(1, chartSeries.length)) * 10) / 10)}
                 </dd>
               </div>
               {busiest && (
                 <div className="flex flex-col">
                   <dt className="order-2 text-xs text-muted">{t.busiest(weekly)}</dt>
-                  <dd className="text-lg font-semibold">{busiest.tooltip ?? busiest.label} · {format.number(busiest.value)}</dd>
+                  <dd className="text-lg font-semibold tabular-nums">{busiest.tooltip ?? busiest.label} · {format.number(busiest.value)}</dd>
                 </div>
               )}
             </dl>

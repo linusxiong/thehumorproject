@@ -6,7 +6,9 @@ import type { AdminRating } from "@/lib/admin-types";
 import { audiences, isAudienceId, type AudienceId } from "@/lib/jokes";
 import { audienceNames, htmlLang, useLocale, type Messages } from "../locale";
 import { LaughIcon, MehIcon } from "../rating-icons";
-import { CultureLabel, NoResults, PageHeading, plural, shortId, StatTile, TablePager, TimeText, useAdminMessages, useFormat, useHydrated, usePaged } from "./admin-ui";
+import {
+  CultureLabel, NoResults, PageHeading, plural, shortId, StatTile, TablePager, TableScroll, TimeText, useAdminMessages, useFormat, useHydrated, usePaged,
+} from "./admin-ui";
 
 type Answer = "all" | "funny" | "not";
 
@@ -107,9 +109,9 @@ export function RatingsTable({ ratings }: { ratings: AdminRating[] }) {
     const filtered = ratings.filter((rating) => (answer === "all" || rating.funny === (answer === "funny"))
       && (culture === "all" || rating.audience === culture)
       && (!needle || [rating.rater_name, rating.rater_email, rating.user_id, rating.version, rating.joke].some((value) => value?.toLowerCase().includes(needle))));
-    return sort.direction === "ascending" ? filtered.reverse() : filtered;
+    return sort.direction === "ascending" ? filtered.toReversed() : filtered;
   }, [ratings, query, answer, culture, sort]);
-  const paged = usePaged(rows);
+  const paged = usePaged(rows, `${query}|${answer}|${culture}|${sort.direction}`);
 
   const funny = ratings.filter((rating) => rating.funny).length;
   const raters = new Set(ratings.map((rating) => rating.user_id)).size;
@@ -127,11 +129,12 @@ export function RatingsTable({ ratings }: { ratings: AdminRating[] }) {
           caption={t.ratersCaption(format.number(raters > 0 ? Math.round((ratings.length / raters) * 10) / 10 : 0))} />
       </section>
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+      {/* The search and filter controls, exposed as a search landmark. */}
+      <search className="flex flex-col gap-3 lg:flex-row lg:items-center">
         <SearchField aria-label={t.search} value={query} onChange={setQuery} className="lg:w-80">
           <SearchField.Group>
             <SearchField.SearchIcon />
-            <SearchField.Input placeholder={t.searchPlaceholder} />
+            <SearchField.Input placeholder={t.searchPlaceholder} spellCheck={false} autoCorrect="off" />
             <SearchField.ClearButton />
           </SearchField.Group>
         </SearchField>
@@ -158,10 +161,10 @@ export function RatingsTable({ ratings }: { ratings: AdminRating[] }) {
             </Select.Popover>
           </Select>
         </div>
-      </div>
+      </search>
 
       <Table>
-        <Table.ScrollContainer>
+        <TableScroll>
           <Table.Content aria-label={t.table} className="min-w-[900px]" sortDescriptor={sort} onSortChange={setSort}>
             <Table.Header>
               <Table.Column id="created_at" allowsSorting={hydrated}>
@@ -172,7 +175,9 @@ export function RatingsTable({ ratings }: { ratings: AdminRating[] }) {
               <Table.Column className="min-w-80">{t.version}</Table.Column>
               <Table.Column className="min-w-64">{t.original}</Table.Column>
             </Table.Header>
-            <Table.Body items={paged.rows} renderEmptyState={() => <NoResults />}>
+            <Table.Body items={paged.rows} dependencies={[locale]} renderEmptyState={() => (ratings.length === 0
+              ? <NoResults empty />
+              : <NoResults onReset={() => { setQuery(""); setAnswer("all"); setCulture("all"); }} />)}>
               {(rating) => (
                 <Table.Row id={`${rating.adaptation_id}-${rating.user_id}`}>
                   <Table.Cell className="whitespace-nowrap"><TimeText iso={rating.created_at} relative /></Table.Cell>
@@ -204,7 +209,7 @@ export function RatingsTable({ ratings }: { ratings: AdminRating[] }) {
               )}
             </Table.Body>
           </Table.Content>
-        </Table.ScrollContainer>
+        </TableScroll>
         <Table.Footer>
           <TablePager paged={paged} />
         </Table.Footer>

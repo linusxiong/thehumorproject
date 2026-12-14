@@ -200,7 +200,7 @@ export function ModelsManager({ rows, providers }: { rows: LlmModel[]; providers
       ]}
       fields={[
         { name: "name", label: t.name, placeholder: "Claude Haiku 5.5" },
-        { name: "api_model_id", label: t.apiId, description: t.apiIdHint, placeholder: "claude-haiku-5-5" },
+        { name: "api_model_id", label: t.apiId, description: t.apiIdHint, placeholder: "claude-haiku-5-5", input: "identifier" },
         { name: "provider_id", label: t.provider, options: providers.map((provider) => ({ id: String(provider.id), label: provider.name })) },
       ]}
     />
