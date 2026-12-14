@@ -1,34 +1,67 @@
 @import "tailwindcss";
 @import "@heroui/styles";
 
-/* Brand green: the original color in light mode, a lighter green with dark text in dark mode. */
-:root {
-  --accent: oklch(0.4558 0.0761 162.39);
-  --accent-foreground: var(--snow);
-}
+/* Theme colors as light-dark(light value, dark value) pairs. light-dark() follows the color-scheme of the element
+   that uses the color, which HeroUI sets with data-theme (on <html>, or on any subtree that forces a theme), so
+   each token is declared once and needs no dark-mode selector. These rules are unlayered, so they win over
+   HeroUI's layered defaults. */
 
-[data-theme="dark"] {
-  --accent: oklch(0.72 0.12 162.39);
-  --accent-foreground: var(--eclipse);
+/* Brand green: the original color in light mode, a lighter green with dark text in dark mode. */
+:root,
+[data-theme] {
+  --accent: light-dark(oklch(0.4558 0.0761 162.39), oklch(0.72 0.12 162.39));
+  --accent-foreground: light-dark(var(--snow), var(--eclipse));
 }
 
 /* Admin chart colors, one per culture. Stepped separately for light and dark surfaces and checked
    for color-vision deficiencies; charts always pair them with a culture label. */
-:root {
-  --chart-en: #2a78d6;
-  --chart-es: #eda100;
-  --chart-zh: #e34948;
-}
-
-[data-theme="dark"] {
-  --chart-en: #3987e5;
-  --chart-es: #c78200;
-  --chart-zh: #d73337;
+:root,
+[data-theme] {
+  --chart-en: light-dark(#2a78d6, #3987e5);
+  --chart-es: light-dark(#eda100, #c78200);
+  --chart-zh: light-dark(#e34948, #d73337);
 }
 
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+}
+
+/* Motion foundation, shared by every page. Strong custom curves (Tailwind utilities `ease-out-strong` and
+   `ease-in-out-strong`): the first for anything entering or reacting to the user, the second for things moving
+   on screen. HeroUI's own `--ease-out` and `--ease-out-fluid` (the drawer curve) are left untouched.
+   UI motion stays under 300 ms; only transform, opacity, filter, and clip-path are animated. */
+@theme {
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
+
+  --animate-rise-in: rise-in 320ms var(--ease-out-strong) both;
+  --animate-fade-in: fade-in 200ms var(--ease-out-strong) both;
+
+  @keyframes rise-in {
+    from { opacity: 0; transform: translateY(8px); }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+  }
+}
+
+/* View transitions (React <ViewTransition>): clicks pass through to the live page while one runs. */
+::view-transition {
+  pointer-events: none;
+}
+
+/* Reduced motion means gentler, not none: movement goes, short fades stay. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+  .animate-rise-in {
+    animation-name: fade-in;
+  }
 }
 
 /* Rating feedback: the laughing face bounces and a copy floats up; the meh face shakes its head. */
