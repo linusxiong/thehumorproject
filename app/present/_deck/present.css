@@ -1,0 +1,106 @@
+/* Presentation decks (/present and /admin/present). Imported only by the deck shell.
+   Motion uses the shared strong ease-out curve from app/globals.css, with its value as a fallback. */
+
+/* The stage: a fixed 1280 × 720 canvas, scaled to fit its area and centered (letterboxed). The deck shell
+   measures the area and sets --deck-scale; the canvas stays hidden until then so it never flashes unscaled. */
+.deck-canvas {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1280px;
+  height: 720px;
+  transform: translate(-50%, -50%) scale(var(--deck-scale, 1));
+}
+
+.deck-canvas:not([data-ready]) {
+  visibility: hidden;
+}
+
+/* Live demo frames sit in one layer above the slides, at the spot every live slide leaves free. Frames that
+   are not on the current slide stay laid out at full size (so the page inside keeps its viewport, scroll
+   position, and state) but are hidden and inert. 850 × 572 = the 848 × 530 scaled page, a 40px address bar,
+   and a 1px border. */
+.deck-live {
+  position: absolute;
+  left: 400px;
+  top: 74px;
+  width: 850px;
+  height: 572px;
+}
+
+.deck-live:not([data-active]) {
+  visibility: hidden;
+}
+
+/* The page inside renders at a desktop viewport (1280 × 800) and is scaled down to the frame's 848px width. */
+.deck-live iframe {
+  width: 1280px;
+  height: 800px;
+  transform: scale(0.6625);
+  transform-origin: 0 0;
+}
+
+/* Slide transitions. A deck changes slides rarely and the motion tells which way you went, so a short
+   directional slide is worth it: the old slide leaves fast, the new one arrives a little slower. */
+::view-transition-old(.deck-forward) {
+  animation: deck-leave-left 150ms var(--ease-out-strong, cubic-bezier(0.23, 1, 0.32, 1)) both;
+}
+::view-transition-new(.deck-forward) {
+  animation: deck-enter-right 300ms var(--ease-out-strong, cubic-bezier(0.23, 1, 0.32, 1)) both;
+}
+::view-transition-old(.deck-back) {
+  animation: deck-leave-right 150ms var(--ease-out-strong, cubic-bezier(0.23, 1, 0.32, 1)) both;
+}
+::view-transition-new(.deck-back) {
+  animation: deck-enter-left 300ms var(--ease-out-strong, cubic-bezier(0.23, 1, 0.32, 1)) both;
+}
+
+@keyframes deck-leave-left {
+  to { opacity: 0; transform: translateX(-48px); }
+}
+@keyframes deck-enter-right {
+  from { opacity: 0; transform: translateX(48px); }
+}
+@keyframes deck-leave-right {
+  to { opacity: 0; transform: translateX(48px); }
+}
+@keyframes deck-enter-left {
+  from { opacity: 0; transform: translateX(-48px); }
+}
+@keyframes deck-fade-out {
+  to { opacity: 0; }
+}
+@keyframes deck-fade-in {
+  from { opacity: 0; }
+}
+
+/* Reduced motion: a crossfade only. The global rule in app/globals.css zeroes every view transition; the
+   extra :root keeps this rule more specific, so slide changes still fade instead of cutting. */
+@media (prefers-reduced-motion: reduce) {
+  :root::view-transition-old(.deck-forward),
+  :root::view-transition-old(.deck-back) {
+    animation: deck-fade-out 150ms ease both !important;
+  }
+  :root::view-transition-new(.deck-forward),
+  :root::view-transition-new(.deck-back) {
+    animation: deck-fade-in 220ms ease both !important;
+  }
+}
+
+/* Inside a slide, up to four groups rise in one after another. Decorative only: nothing waits for it, and the
+   gaps are uneven (60, 50, 70 ms) so the cascade does not feel mechanical. */
+.deck-reveal {
+  animation: deck-rise 360ms var(--ease-out-strong, cubic-bezier(0.23, 1, 0.32, 1)) both;
+
+  &[data-step="1"] { animation-delay: 60ms; }
+  &[data-step="2"] { animation-delay: 110ms; }
+  &[data-step="3"] { animation-delay: 180ms; }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: deck-fade-in;
+  }
+}
+
+@keyframes deck-rise {
+  from { opacity: 0; transform: translateY(12px); }
+}
