@@ -54,7 +54,7 @@ const { best } = JSON.parse(await readFile(inputPath, "utf8")) as { best: Post[]
 const candidates: Candidate[] = [];
 const seenTexts = new Set<string>();
 const seenIds = new Set<number>();
-for (const post of [...best].sort((a, b) => Number(b.likes) - Number(a.likes))) {
+for (const post of best.toSorted((a, b) => Number(b.likes) - Number(a.likes))) {
   const id = Number(post.id);
   if (!Number.isSafeInteger(id) || seenIds.has(id) || typeof post.content !== "string") continue;
   const text = post.content
