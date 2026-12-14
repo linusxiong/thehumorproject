@@ -4,7 +4,7 @@ A cross-cultural joke lab built with Next.js App Router, HeroUI v3, Supabase, an
 
 Brand: jokes travel across borders and get stamped. The logo mark, app icon (`app/icon.png`), hero, and per-language spot illustrations in `public/brand/` were generated with the Codex CLI image generation feature.
 
-The interface is built from HeroUI components with only layout utilities on top; `app/globals.css` sets just the brand accent, fonts, and the admin chart colors. Light and dark themes follow the operating system automatically: an inline script in `app/layout.tsx` sets `data-theme` on `<html>` before the first paint and updates it when the system setting changes. HeroUI components are imported only from Client Components, because the HeroUI package cannot be imported from Server Components in webpack builds.
+The interface is built from HeroUI components with only layout utilities on top; `app/globals.css` sets just the brand accent, fonts, the admin chart colors, and the shared motion tokens (the `ease-out-strong` and `ease-in-out-strong` curves, the `rise-in` and `fade-in` entrances, and the reduced-motion rules). Motion follows one rule set: only transform, opacity, and clip-path animate, interface motion stays under 300 ms, keyboard and high-frequency actions are not animated, and reduced motion keeps short fades but drops movement. Light and dark themes follow the operating system automatically: an inline script in `app/layout.tsx` sets `data-theme` on `<html>` before the first paint and updates it when the system setting changes. HeroUI components are imported only from Client Components, because the HeroUI package cannot be imported from Server Components in webpack builds.
 
 ## Jokes across cultures
 
@@ -94,6 +94,8 @@ Redeploy both environments after changing proxy configuration. Existing immutabl
 
 Run `bun run check:oauth-proxy` for an offline integration check with separate production/preview session secrets, the real proxy plugin, and a stub Google provider. It checks successful round trips, callback errors, cookie binding, untrusted origins, tampered payloads, expired payloads, and the sign-up gate on direct and proxied sign-ins without contacting Google or creating production users.
 
+`next.config.ts` sends low-risk security headers with every response: `frame-ancestors 'self'` with `X-Frame-Options: SAMEORIGIN` (only this site may frame its pages, which the presentation decks rely on), `nosniff`, `strict-origin-when-cross-origin`, `Cross-Origin-Opener-Policy: same-origin-allow-popups`, a `Permissions-Policy` that turns off camera, microphone, and geolocation, and `Cross-Origin-Resource-Policy: same-origin` on `/api`. A script-source policy with nonces is not set yet; it needs a report-only trial first.
+
 To protect another page, check `await auth.api.getSession({ headers: await headers() })` on the server before returning private content and redirect missing sessions to `/login`, as in `app/members/page.tsx`. Independently check sessions in any future private Route Handler or Server Action. Client UI visibility is not an authorization boundary.
 
 With `bun dev` running at `http://localhost:3000`, run `bun run check:auth`. The local check covers valid, expired and tampered sessions, protected rendering, callback URI, PKCE, callback errors, external redirect rejection, CSRF and sign-out. It uses synthetic local sessions and does not log into a real Google account; complete a browser sign-in after configuring Google's allowed localhost callback.
@@ -135,7 +137,7 @@ Apply `supabase/migrations/202610120001_user_avatars.sql` with `supabase db push
 
 Every admin route requires a Google session for an account whose `user_profiles.is_superadmin` is `true`. The check is layered:
 
-1. `proxy.ts` runs on `/admin`, `/admin/*`, and `/api/admin/*`, including routes added later. Without a session cookie it redirects pages to `/admin/login` and answers APIs with 401. It only reads the cookie.
+1. `proxy.ts` runs on `/admin`, `/admin/*`, and `/api/admin/*`, including routes added later. Without a session cookie it redirects pages to `/admin/login` and answers APIs with 401. It only reads the cookie. It also runs on every other `/api/*` route, where it refuses cross-site requests that are not top-level GET navigations (Fetch Metadata) with 403, before any session or database work; server-to-server calls such as Punchline Studio's test runs send no Fetch Metadata and pass on to the route's own checks.
 2. `lib/admin.ts` is the data access layer. The console layout, every admin page, and every admin Route Handler call it themselves (layouts do not re-run on client navigation): it verifies the encrypted Better Auth session, derives the verified-email digest exactly like the rest of the app, and reads `is_superadmin` from the database on every request. Revoking the flag takes effect on the next request, and database errors fail closed. Changes must also come from this site's origin.
 3. `/admin/login` is the only admin route without the flag check. It offers Google sign-in (returning to `/admin`) or, for a signed-in account without the flag, explains that access is granted on the server and offers to switch accounts.
 
@@ -243,6 +245,15 @@ Profile photos are the only images members upload. **Images** lists every photo 
 ### Checking the admin area
 
 `bun run check:admin` runs against a local `bun dev` server with the server-only key. With synthetic sessions it checks that visitors, forged, tampered, and expired sessions, signed-in members, and unverified emails are turned away from every admin page and API; then it grants a synthetic superadmin, renders every page, round-trips a synthetic joke through the media API (list, cross-site and invalid edits, edit, delete), checks creation input validation without calling Claude, round-trips a synthetic term through the generic admin API (create, duplicate, invalid, cross-site, edit, delete), checks that a model in use cannot be deleted and that the mix rejects invalid weights, and confirms that revoking the flag takes effect immediately. It deletes its profile, joke, and term afterwards.
+
+## Presentations
+
+Two in-app decks support the course's three-minute English reports: `/present` covers the main app, and `/admin/present` covers the admin area. The admin deck runs the same superadmin check as the console but has no sidebar. Each deck shows a 16:9 stage scaled to fit any screen. Live slides embed the real pages in a browser frame, so the presenter never leaves the tab. Every example on the static slides is written into the slide, so the talk still works if the database is down. The decks are English only, unlike the rest of the site. The URL tracks the current slide (`?slide=3`), so a reload keeps your place.
+
+- **Keys**: → ↓ PageDown Space go forward; ← ↑ PageUp Shift+Space go back; Home and End jump to the ends; 1–9 jump to a slide. S toggles the speaker script, F toggles fullscreen, and T resets the timer. While a live page has focus it gets the keys, so use the on-screen arrows or click outside it.
+- **Timer**: it starts on the first move or with the Start button and is measured against 3:00. It turns to a warning at 3:00 and to danger after 3:45.
+- **Speaker script**: hidden by default; the choice is remembered. It shows the read-aloud text with [stage directions], the word count, and the spoken time at 130 words per minute, all computed from the script. **Presenter window** opens the script, the timer, and back/next buttons in a second window, kept in sync over a `BroadcastChannel`.
+- **Files**: the shared shell is in `app/present/_deck/`. Each deck's slides and scripts are in its own `slides.tsx`.
 
 ## Vercel
 
