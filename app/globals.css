@@ -64,16 +64,74 @@
   }
 }
 
-/* Rating feedback: the laughing face bounces and a copy floats up; the meh face shakes its head. */
+/* Motion: public pages (home, joke cards, members, login, terms). */
 @theme {
-  --animate-laugh: laugh 0.6s ease-out;
-  --animate-shrug: shrug 0.5s ease-in-out;
-  --animate-float-up: float-up 0.9s ease-out forwards;
+  /* Still-funny meters wipe in from the left the first time their totals show; the fill keeps its true width. */
+  --animate-meter-in: meter-in 280ms var(--ease-out-strong) both;
+  /* A shared joke's cultures land like passport stamps: pressed down from slightly larger and tilted. */
+  --animate-stamp-in: stamp-in 260ms var(--ease-out-strong) both;
+
+  @keyframes meter-in {
+    from { clip-path: inset(0 100% 0 0); }
+  }
+  @keyframes stamp-in {
+    from { opacity: 0; transform: scale(1.2) rotate(-8deg); }
+  }
+}
+
+/* Route changes between public pages (React <ViewTransition> in PageShell): the old page gets out of the way
+   fast, the new one fades in with a short rise, and the header stays put as the fixed reference point. */
+::view-transition-group(public-header) {
+  animation: none;
+  z-index: 100;
+}
+::view-transition-old(public-header) {
+  display: none;
+}
+::view-transition-new(public-header) {
+  animation: none;
+}
+::view-transition-old(.public-page) {
+  animation: 140ms var(--ease-out-strong) both public-fade-out;
+}
+::view-transition-new(.public-page) {
+  animation: 220ms var(--ease-out-strong) 60ms both public-page-in;
+}
+
+/* Feed filter, sort, and refresh: same place, different content, so a quick crossfade without movement. */
+::view-transition-group(.feed-swap) {
+  animation-duration: 200ms;
+  animation-timing-function: var(--ease-out-strong);
+}
+::view-transition-old(.feed-swap) {
+  animation: 120ms var(--ease-out-strong) both public-fade-out;
+}
+::view-transition-new(.feed-swap) {
+  animation: 200ms var(--ease-out-strong) both public-fade-in;
+}
+
+@keyframes public-fade-out {
+  to { opacity: 0; }
+}
+@keyframes public-fade-in {
+  from { opacity: 0; }
+}
+@keyframes public-page-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+/* Rating feedback: the laughing face bounces and a copy floats up; the meh face shakes its head.
+   The bounce answers the press, so it starts fast (strong ease-out per keyframe) and settles within half a
+   second; the shake is on-screen movement (ease-in-out); the floating copy is decoration and may linger. */
+@theme {
+  --animate-laugh: laugh 480ms var(--ease-out-strong);
+  --animate-shrug: shrug 420ms ease-in-out;
+  --animate-float-up: float-up 700ms var(--ease-out-strong) forwards;
 
   @keyframes laugh {
     0%, 100% { transform: scale(1) rotate(0); }
-    30% { transform: scale(1.45) rotate(-14deg); }
-    60% { transform: scale(0.9) rotate(10deg); }
+    30% { transform: scale(1.35) rotate(-12deg); }
+    60% { transform: scale(0.94) rotate(8deg); }
   }
   @keyframes shrug {
     0%, 100% { transform: translateX(0) rotate(0); }

@@ -53,7 +53,9 @@ export function UserAvatar({ name, src, size, label }: { name: string; src: stri
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
   return (
     <Avatar size={size} aria-hidden={!label || undefined}>
-      {src && <Avatar.Image src={src} alt={label ?? ""} referrerPolicy="no-referrer" />}
+      {/* A new photo fades in over the initials once it loads (HeroUI's opacity transition, started by @starting-style),
+          so switching or uploading a photo crossfades instead of popping. */}
+      {src && <Avatar.Image src={src} alt={label ?? ""} referrerPolicy="no-referrer" className="starting:opacity-0" />}
       <Avatar.Fallback>{initials || "?"}</Avatar.Fallback>
     </Avatar>
   );

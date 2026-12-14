@@ -14,6 +14,7 @@ const en = {
   signInFailed: "Sign in failed. Please try again.",
   signOutFailed: "Sign out failed. Please try again.",
   continueWithGoogle: "Continue with Google",
+  signIn: "Sign in",
   accountMenuFor: (name: string) => `Account menu for ${name}`,
   account: "Account",
   personalCenter: "Personal center",
@@ -30,6 +31,7 @@ const messages: Messages<typeof en> = {
     signInFailed: "No se pudo iniciar sesión. Inténtalo de nuevo.",
     signOutFailed: "No se pudo cerrar sesión. Inténtalo de nuevo.",
     continueWithGoogle: "Continuar con Google",
+    signIn: "Iniciar sesión",
     accountMenuFor: (name) => `Menú de la cuenta de ${name}`,
     account: "Cuenta",
     personalCenter: "Centro personal",
@@ -43,6 +45,7 @@ const messages: Messages<typeof en> = {
     signInFailed: "登录失败，请重试。",
     signOutFailed: "退出登录失败，请重试。",
     continueWithGoogle: "使用 Google 继续",
+    signIn: "登录",
     accountMenuFor: (name) => `${name} 的账户菜单`,
     account: "账户",
     personalCenter: "个人中心",
@@ -53,7 +56,8 @@ const messages: Messages<typeof en> = {
   },
 };
 
-export function AuthControls() {
+// `compact` shortens the sign-in label on narrow screens, where the header has room for little else.
+export function AuthControls({ compact = false }: { compact?: boolean }) {
   const router = useRouter();
   const { data: session, isPending, error: sessionError } = authClient.useSession();
   const { profile } = useAvatarProfile(session?.user.id);
@@ -98,7 +102,12 @@ export function AuthControls() {
         {({ isPending: pending }) => (
           <>
             {pending && <Spinner size="sm" color="current" />}
-            {t.continueWithGoogle}
+            {compact ? (
+              <>
+                <span className="sm:hidden">{t.signIn}</span>
+                <span className="hidden sm:inline">{t.continueWithGoogle}</span>
+              </>
+            ) : t.continueWithGoogle}
           </>
         )}
       </Button>

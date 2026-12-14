@@ -35,7 +35,7 @@ const messages: Messages<typeof en> = {
     funnyShare: (percent) => `${percent}% sigue siendo gracioso`,
     stillFunny: "Sigue siendo gracioso",
     notFunny: "No tiene gracia",
-    version: (language) => `Versión en ${language.toLowerCase()}`,
+    version: (language) => `Versión en ${language.toLocaleLowerCase("es")}`,
     original: (language) => `Original · ${language}`,
     by: (name) => `de ${name}`,
     emptyTitle: "Todavía no has calificado nada",
@@ -110,7 +110,7 @@ export function MyRatings() {
         ) : state?.failed ? (
           <Alert status="danger">
             <Alert.Indicator />
-            <Alert.Content><Alert.Description>{apiErrorMessage(locale, state.failed.status, t.loadFailed)}</Alert.Description></Alert.Content>
+            <Alert.Content><Alert.Description>{(state.failed.status ?? 0) >= 500 ? t.loadFailed : apiErrorMessage(locale, state.failed.status, t.loadFailed)}</Alert.Description></Alert.Content>
             <Button size="sm" variant="tertiary" onPress={() => setRevision((value) => value + 1)}>{t.retry}</Button>
           </Alert>
         ) : ratings.length === 0 ? (
@@ -120,7 +120,7 @@ export function MyRatings() {
             <Link href="/">{t.browse}</Link>
           </EmptyState>
         ) : (
-          <ul className="flex flex-col gap-4">
+          <ul className="flex flex-col gap-4 animate-fade-in">
             {ratings.map((rating, index) => (
               <li key={rating.adaptation_id} className="flex flex-col gap-3">
                 {index > 0 && <Separator />}

@@ -1,11 +1,12 @@
 "use client";
 
 import { Alert, Avatar, Button, Card, Chip, Description, Disclosure, FieldError, Form, Label, Link, Meter, Modal, Separator, Spinner, Surface, Tabs, TextArea, TextField, ToggleButton, Tooltip, Typography, toast } from "@heroui/react";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { memo, useId, useRef, useState, type FormEvent } from "react";
 import { audiences, dailyExplanationLimit, explanationLength, localized, type Adaptation, type AudienceId, type Joke } from "@/lib/jokes";
 import { ApiError, apiErrorMessage, errorStatus } from "./api-errors";
 import { cultureColors, sourceName } from "./cultures";
 import { audienceCultures, audienceNames, htmlLang, useLocale, type Locale, type Messages } from "./locale";
+import { WaitStatus } from "./joke-form";
 import { LaughIcon, MehIcon } from "./rating-icons";
 
 type Audience = (typeof audiences)[number];
@@ -50,6 +51,13 @@ const en = {
   suggestTooLong: `Keep it under ${explanationLength.max} characters.`,
   suggestSubmit: "Regenerate versions",
   suggestPending: "Regenerating versions…",
+  suggestStages: [
+    "Checking that your explanation fits the joke…",
+    "Rebuilding all three versions from your explanation…",
+    "Checking that every punchline still lands…",
+    "Almost there. Some jokes take a little longer.",
+  ],
+  suggestWait: "This usually takes 15–30 seconds.",
   cancel: "Cancel",
   close: "Close",
   suggestSuccess: "Thanks! The versions now follow your explanation.",
@@ -101,6 +109,13 @@ const messages: Messages<typeof en> = {
     suggestTooLong: `Usa menos de ${explanationLength.max} caracteres.`,
     suggestSubmit: "Regenerar versiones",
     suggestPending: "Regenerando versiones…",
+    suggestStages: [
+      "Comprobando que tu explicación encaje con el chiste…",
+      "Reconstruyendo las tres versiones a partir de tu explicación…",
+      "Comprobando que cada remate siga funcionando…",
+      "Ya casi está. Algunos chistes tardan un poco más.",
+    ],
+    suggestWait: "Suele tardar entre 15 y 30 segundos.",
     cancel: "Cancelar",
     close: "Cerrar",
     suggestSuccess: "¡Gracias! Las versiones ya siguen tu explicación.",
@@ -148,6 +163,13 @@ const messages: Messages<typeof en> = {
     suggestTooLong: `请控制在 ${explanationLength.max} 个字符以内。`,
     suggestSubmit: "重新生成版本",
     suggestPending: "正在重新生成版本…",
+    suggestStages: [
+      "正在核对你的说明是否符合这个笑话…",
+      "正在根据你的说明重新生成三个版本…",
+      "正在检查每个笑点是否依然成立…",
+      "马上就好。有些笑话需要多花一点时间。",
+    ],
+    suggestWait: "通常需要 15–30 秒。",
     cancel: "取消",
     close: "关闭",
     suggestSuccess: "谢谢！各版本已按照你的说明重新改编。",
@@ -157,6 +179,9 @@ const messages: Messages<typeof en> = {
     suggestFailed: "我们暂时无法重新生成版本，请重试。",
   },
 };
+
+// Seconds after which each stage of the regeneration wait appears.
+const suggestStageTimes = [0, 5, 15, 28] as const;
 
 const relativeUnits: [Intl.RelativeTimeFormatUnit, number][] = [["day", 86_400_000], ["hour", 3_600_000], ["minute", 60_000]];
 
@@ -187,7 +212,9 @@ function withRating(adaptation: Adaptation, rating: boolean | null): Adaptation 
 
 const avatarColors = ["accent", "success", "warning", "danger", "default"] as const;
 
-export function JokeCard({ joke, signedIn, onChange }: {
+// Memoized: the feed holds up to 200 cards, and a rating or explanation replaces only one joke object. Without this,
+// every rating re-rendered the whole feed, and that main-thread work swallowed the rating's feedback animation.
+export const JokeCard = memo(function JokeCard({ joke, signedIn, onChange }: {
   joke: Joke;
   signedIn: boolean;
   onChange: (joke: Joke) => void;
@@ -212,6 +239,11 @@ export function JokeCard({ joke, signedIn, onChange }: {
 
   const submitting = useRef(false);
   const [pendingId, setPendingId] = useState<number | null>(null);
+
+  // Revealing hidden totals is a real state change, so the Compare meters wipe in the first time the reader sees them
+  // after voting. Reopening Compare later shows them as they are; withdrawing every rating hides them and re-arms it.
+  const [metersSeen, setMetersSeen] = useState(false);
+  if (!joke.revealed && metersSeen) setMetersSeen(false);
 
   async function rate(adaptation: Adaptation, funny: boolean) {
     if (!signedIn || submitting.current) return;
@@ -248,7 +280,8 @@ export function JokeCard({ joke, signedIn, onChange }: {
       <Card.Header className="gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <Avatar size="sm" variant="soft" color={avatarColor} aria-hidden="true">
-            {joke.author_avatar_url && <Avatar.Image src={joke.author_avatar_url} alt="" referrerPolicy="no-referrer" />}
+            {/* The photo fades in over the initials once loaded (HeroUI's opacity transition, started by @starting-style). */}
+            {joke.author_avatar_url && <Avatar.Image src={joke.author_avatar_url} alt="" referrerPolicy="no-referrer" className="starting:opacity-0" />}
             <Avatar.Fallback>{initials || "?"}</Avatar.Fallback>
           </Avatar>
           <Typography.Paragraph size="xs" color="muted">
@@ -301,7 +334,7 @@ export function JokeCard({ joke, signedIn, onChange }: {
             </Tabs.Panel>
           ))}
           <Tabs.Panel id="compare" className="flex flex-col gap-4 pt-4">
-            <Compare joke={joke} versions={versions} />
+            <Compare joke={joke} versions={versions} revealMeters={!metersSeen} onMetersShown={() => setMetersSeen(true)} />
           </Tabs.Panel>
         </Tabs>
         {missing.map((audience) => (
@@ -317,7 +350,7 @@ export function JokeCard({ joke, signedIn, onChange }: {
       )}
     </Card>
   );
-}
+});
 
 function SuggestMeaning({ joke, onChange }: { joke: Joke; onChange: (joke: Joke) => void }) {
   const locale = useLocale();
@@ -403,6 +436,7 @@ function SuggestMeaning({ joke, onChange }: { joke: Joke; onChange: (joke: Joke)
                     </Alert.Content>
                   </Alert>
                 )}
+                <WaitStatus active={pending} stages={t.suggestStages} times={suggestStageTimes} hint={t.suggestWait} />
               </Modal.Body>
               <Modal.Footer>
                 <Button variant="tertiary" isDisabled={pending} onPress={() => openChange(false)}>{t.cancel}</Button>
@@ -520,16 +554,23 @@ function Version({ audience, adaptation, original, signedIn, pending, locked, on
   );
 }
 
-function Compare({ joke, versions }: { joke: Joke; versions: { audience: Audience; adaptation: Adaptation }[] }) {
+function Compare({ joke, versions, revealMeters, onMetersShown }: {
+  joke: Joke;
+  versions: { audience: Audience; adaptation: Adaptation }[];
+  revealMeters: boolean;
+  onMetersShown: () => void;
+}) {
   const locale = useLocale();
   const t = messages[locale];
+  // The wipe uses clip-path, so each fill keeps its true width; reduced motion gets a fade instead.
+  const fillClass = revealMeters ? "motion-safe:animate-meter-in motion-reduce:animate-fade-in" : "";
   return (
     <>
       <div className="flex flex-col gap-1">
         <Typography.Heading level={5}>{t.samePunchline}</Typography.Heading>
         <Typography.Paragraph size="sm" color="muted">{t.compareIntro}</Typography.Paragraph>
       </div>
-      <ul className="grid gap-3 md:grid-cols-3">
+      <ul className="grid gap-3 md:grid-cols-3" onAnimationEnd={joke.revealed && revealMeters ? onMetersShown : undefined}>
         {versions.map(({ audience, adaptation }) => {
           const funny = adaptation.funny ?? 0;
           const total = funny + (adaptation.not_funny ?? 0);
@@ -551,7 +592,7 @@ function Compare({ joke, versions }: { joke: Joke; versions: { audience: Audienc
                       <Label>{t.meter(total)}</Label>
                       <Meter.Output />
                       <Meter.Track>
-                        <Meter.Fill />
+                        <Meter.Fill className={fillClass} />
                       </Meter.Track>
                     </Meter>
                   ) : (

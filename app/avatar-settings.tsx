@@ -167,7 +167,7 @@ export function AvatarSettings({ userId, name }: { userId: string; name: string 
       </Card.Header>
       <Card.Content>
         {profile ? (
-          <RadioGroup aria-label={t.title} value={profile.source} onChange={choose} isDisabled={busy !== null}>
+          <RadioGroup aria-label={t.title} value={profile.source} onChange={choose} isDisabled={busy !== null} className="animate-fade-in">
             <Radio value="google">
               <Radio.Content>
                 <Radio.Control><Radio.Indicator /></Radio.Control>

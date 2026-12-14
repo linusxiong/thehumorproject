@@ -81,13 +81,15 @@ type Tally = { funny: number; notFunny: number };
 
 const percent = ({ funny, notFunny }: Tally) => Math.round((funny / (funny + notFunny)) * 100);
 
+// Meters mount once, when the results arrive, and wipe in from the left with clip-path so each fill keeps its true
+// width (HeroUI animates later value changes itself). Reduced motion gets a fade instead.
 function CultureMeter({ audience, tally, label }: { audience: AudienceId; tally: Tally; label: string }) {
   return (
     <Meter value={percent(tally)} size="sm" color={cultureColors[audience]} className="w-full">
       <Label>{label}</Label>
       <Meter.Output />
       <Meter.Track>
-        <Meter.Fill />
+        <Meter.Fill className="motion-safe:animate-meter-in motion-reduce:animate-fade-in" />
       </Meter.Track>
     </Meter>
   );
@@ -135,10 +137,12 @@ export function MyJokes() {
     return share > topShare || (share === topShare && count > topCount) ? item : top;
   }) : null;
 
+  const number = new Intl.NumberFormat(htmlLang[locale]);
+  const share = new Intl.NumberFormat(htmlLang[locale], { style: "percent" });
   const stats = [
-    { label: t.shared, value: String(jokes.length) },
-    { label: t.received, value: String(received) },
-    { label: t.stillFunny, value: received > 0 ? `${percent(overall)}%` : t.noData },
+    { label: t.shared, value: number.format(jokes.length) },
+    { label: t.received, value: number.format(received) },
+    { label: t.stillFunny, value: received > 0 ? share.format(percent(overall) / 100) : t.noData },
     { label: t.bestCulture, value: best ? audienceNames[locale][best.id] : t.noData },
   ];
 
@@ -157,7 +161,7 @@ export function MyJokes() {
         ) : state?.failed ? (
           <Alert status="danger">
             <Alert.Indicator />
-            <Alert.Content><Alert.Description>{apiErrorMessage(locale, state.failed.status, t.loadFailed)}</Alert.Description></Alert.Content>
+            <Alert.Content><Alert.Description>{(state.failed.status ?? 0) >= 500 ? t.loadFailed : apiErrorMessage(locale, state.failed.status, t.loadFailed)}</Alert.Description></Alert.Content>
             <Button size="sm" variant="tertiary" onPress={() => setRevision((value) => value + 1)}>{t.retry}</Button>
           </Alert>
         ) : jokes.length === 0 ? (
@@ -167,7 +171,8 @@ export function MyJokes() {
             <Link href="/#share">{t.share}</Link>
           </EmptyState>
         ) : (
-          <>
+          // The results replace the skeleton with a short fade; the meters inside wipe in at the same moment.
+          <div className="flex flex-col gap-5 animate-fade-in">
             <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {stats.map((stat) => (
                 <Surface key={stat.label} variant="secondary" className="flex flex-col-reverse gap-1 rounded-2xl p-4">
@@ -240,7 +245,7 @@ export function MyJokes() {
                 );
               })}
             </ul>
-          </>
+          </div>
         )}
       </Card.Content>
     </Card>

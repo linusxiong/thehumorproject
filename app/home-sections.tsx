@@ -2,6 +2,7 @@
 
 import { Button, Card, Chip, Skeleton, Surface, Typography } from "@heroui/react";
 import Image from "next/image";
+import { useState, useSyncExternalStore } from "react";
 import { audiences, type Joke } from "@/lib/jokes";
 import { cultureColors, laughs } from "./cultures";
 import { brandName, htmlLang, localizedBrandName, useLocale, type Messages } from "./locale";
@@ -19,6 +20,7 @@ const en = {
   versions: "Versions generated",
   ratings: "Ratings you can see",
   ratingsHint: "Rate a joke to reveal its totals.",
+  unavailable: "Not available right now",
   stepsTitle: "How it works",
   steps: [
     { title: "Share it in your language", body: "Post a one-liner, a pun, or a short story joke in English, Spanish, or Chinese. We show what we think makes it funny so you can confirm or correct it. Sign in with Google to submit." },
@@ -42,6 +44,7 @@ const messages: Messages<typeof en> = {
     versions: "Versiones generadas",
     ratings: "Votos que puedes ver",
     ratingsHint: "Califica un chiste para ver sus resultados.",
+    unavailable: "No disponible por ahora",
     stepsTitle: "Cómo funciona",
     steps: [
       { title: "Compártelo en tu idioma", body: "Publica un chiste corto, un juego de palabras o una pequeña historia en inglés, español o chino. Te mostramos qué creemos que lo hace gracioso para que lo confirmes o lo corrijas. Inicia sesión con Google para enviarlo." },
@@ -62,6 +65,7 @@ const messages: Messages<typeof en> = {
     versions: "已生成版本",
     ratings: "你可见的评分",
     ratingsHint: "给笑话评分后即可查看统计。",
+    unavailable: "暂时无法获取",
     stepsTitle: "玩法说明",
     steps: [
       { title: "用你的语言分享", body: "用英文、西班牙文或中文发布一句俏皮话、一个双关语或一个小故事。我们会先说出理解的笑点，由你确认或修改。使用 Google 登录后即可提交。" },
@@ -71,19 +75,29 @@ const messages: Messages<typeof en> = {
   },
 };
 
+const subscribeNever = () => () => {};
+
 export function HomeHero({ onShare, onRead }: { onShare: () => void; onRead: () => void }) {
   const t = messages[useLocale()];
+  // The entrance plays only when the hero arrives with the server-rendered document (the hydration render reads the
+  // server snapshot). Client-side visits from another page rely on the page transition, so nothing enters twice.
+  const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
+  const [entering] = useState(!hydrated);
+  // The title and intro read as one beat and travel furthest; the actions follow; the decorative chips only fade.
+  // Gaps shrink as the group goes on, and reduced motion drops the delays and the rise (rise-in becomes a fade).
+  const enter = (animation: string, delay = "") => (entering ? `${animation} ${delay}` : "");
+
   return (
     <section aria-labelledby="hero-title" className="grid items-center gap-10 lg:grid-cols-2">
       <div className="flex flex-col items-start gap-5">
-        <Chip color="accent" variant="soft">{t.eyebrow}</Chip>
-        <Typography.Heading id="hero-title" level={1} className="text-4xl sm:text-5xl lg:text-6xl">{t.title}</Typography.Heading>
-        <Typography.Paragraph color="muted" className="max-w-xl">{t.intro}</Typography.Paragraph>
-        <div className="flex flex-wrap gap-3">
+        <Chip color="accent" variant="soft" className={enter("animate-fade-in")}>{t.eyebrow}</Chip>
+        <Typography.Heading id="hero-title" level={1} className={`text-4xl text-balance sm:text-5xl lg:text-6xl ${enter("animate-rise-in")}`}>{t.title}</Typography.Heading>
+        <Typography.Paragraph color="muted" className={`max-w-xl text-pretty ${enter("animate-rise-in", "motion-safe:[animation-delay:60ms]")}`}>{t.intro}</Typography.Paragraph>
+        <div className={`flex flex-wrap gap-3 ${enter("animate-rise-in", "motion-safe:[animation-delay:105ms]")}`}>
           <Button size="lg" onPress={onShare}>{t.share}</Button>
           <Button size="lg" variant="tertiary" onPress={onRead}>{t.read}</Button>
         </div>
-        <ul aria-label={t.laughsLabel} className="flex flex-wrap gap-2">
+        <ul aria-label={t.laughsLabel} className={`flex flex-wrap gap-2 ${enter("animate-fade-in", "motion-safe:[animation-delay:140ms]")}`}>
           {audiences.map((audience) => (
             <li key={audience.id}>
               <Chip size="lg" variant="soft" color={cultureColors[audience.id]} lang={audience.lang}>{laughs[audience.id]}</Chip>
@@ -91,13 +105,16 @@ export function HomeHero({ onShare, onRead }: { onShare: () => void; onRead: () 
           ))}
         </ul>
       </div>
+      {/* The illustration is the likely LCP element and stays still: it anchors the entrance instead of joining it. */}
       <Image src="/brand/hero.png" alt="" width={1600} height={1000} loading="eager" fetchPriority="high"
-        sizes="(min-width: 1024px) 50vw, 100vw" className="h-auto w-full" />
+        sizes="(min-width: 1024px) 33rem, 100vw" className="h-auto w-full" />
     </section>
   );
 }
 
-export function HomeStats({ jokes, loading }: { jokes: Joke[]; loading: boolean }) {
+// While the feed loads, live tiles hold a skeleton the size of the number; if it fails, they show a dash rather than a
+// misleading zero. The real value fades in once, replacing the skeleton without moving anything.
+export function HomeStats({ jokes, loading, failed }: { jokes: Joke[]; loading: boolean; failed: boolean }) {
   const locale = useLocale();
   const t = messages[locale];
   const number = new Intl.NumberFormat(htmlLang[locale]);
@@ -122,9 +139,16 @@ export function HomeStats({ jokes, loading }: { jokes: Joke[]; loading: boolean 
               {stat.hint && <Typography.Paragraph size="xs" color="muted">{stat.hint}</Typography.Paragraph>}
             </dt>
             <dd>
-              {loading && stat.live
-                ? <Skeleton className="h-9 w-16 rounded-xl" />
-                : <span className="text-3xl font-semibold tabular-nums">{number.format(stat.value)}</span>}
+              {loading && stat.live ? (
+                <Skeleton className="h-9 w-16 rounded-xl" />
+              ) : failed && stat.live ? (
+                <span className="text-3xl font-semibold text-muted animate-fade-in" title={t.unavailable}>
+                  <span aria-hidden="true">—</span>
+                  <span className="sr-only">{t.unavailable}</span>
+                </span>
+              ) : (
+                <span className={`text-3xl font-semibold tabular-nums ${stat.live ? "animate-fade-in" : ""}`}>{number.format(stat.value)}</span>
+              )}
             </dd>
           </Surface>
         ))}
